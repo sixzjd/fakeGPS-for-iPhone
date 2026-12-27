@@ -2,9 +2,9 @@
 
 **中文** · [English](README_EN.md)
 
-跨平台（macOS + Windows）iPhone 虚拟 GPS 定位工具。通过 USB 为 iPhone 设置虚拟定位，无需越狱和 Xcode。
+跨平台（macOS + Windows）iPhone 虚拟 GPS 定位工具。通过 USB 为 iPhone 设置虚拟定位，无需越狱和 Xcode 。
 
-想测试签到打卡或朋友圈的位置功能？可以用 FakeGPS 模拟不同地点，具体 App 是否接受模拟位置取决于其自身规则。
+带定位的签到打卡？漏发朋友圈定位？本项目通通不在话下。
 
 ![macOS](https://img.shields.io/badge/macOS-FakeGPS.app-blue?logo=apple) ![Windows](https://img.shields.io/badge/Windows-FakeGPS.exe-blue?logo=windows) ![License](https://img.shields.io/badge/license-MIT-green)
 > **关键词**：iPhone 虚拟定位、iOS GPS 模拟器、免越狱改定位、fakegps、虚拟定位工具、macOS 虚拟定位、Windows 虚拟定位、GPX 轨迹模拟
@@ -14,7 +14,7 @@
 - **虚拟定位**：将 iPhone 定位修改到世界上任意位置
 - **简约 GUI**：基于 pywebview 的地图界面，高德瓦片 + Leaflet 渲染
 - **地点搜索**：高德 API 关键词搜索，下拉框选结果
-- **GPX 轨迹**：支持轨迹、路线和航点。播放时优先使用相邻轨迹点的时间差，其次使用记录的速度，两者都不可用时才使用备用播放速度（默认 5 km/h）。
+- **GPX 轨迹**：支持轨迹、路线和航点。播放异常时，提供备用播放速度。
 - **坐标转换**：自动采用 GCJ-02（高德）→ WGS-84（GPS）偏移
 - **检查更新**：启动时自动检查 GitHub Releases。可在「设置 → 通用」关闭启动检查或手动检查。
 - **一键恢复**：停止模拟定位。建议保持 USB 连接，等停止命令发送后再拔掉数据线。
@@ -64,7 +64,8 @@ python run_gui.py
 - 手机上**不需要安装任何 App**
 - **不需要另外安装 adb**：安装包已内置 adb。
 - 小米（MIUI / 澎湃OS）额外需要开发者选项里的 **USB 调试（安全设置）**
-- Android 会为通过测试提供程序注入的位置添加模拟标记，App 可以检查这一标记。
+- 注入的位置会被系统标记为 mock 位置，Android 12+ 会显示系统通知；打卡、银行、游戏类
+  App **普遍能识别并可能拒绝**
 
 ## 使用方式
 
@@ -89,18 +90,17 @@ python run_gui.py
 
 ## 内置地点
 
-| 地点 | 纬度 (WGS-84) | 经度 (WGS-84) |
-| --- | ---: | ---: |
-| 天安门 | 39.9073 | 116.391215 |
-| 国贸CBD | 39.90775 | 116.455672 |
-| 鸟巢 | 39.991497 | 116.390159 |
-| 上海外滩 | 31.240807 | 121.485998 |
-| 广州塔 | 23.109 | 113.319111 |
-| 巴黎埃菲尔铁塔 | 48.8584 | 2.2945 |
-| 纽约时代广场 | 40.7580 | -73.9855 |
-| 东京塔 | 35.6586 | 139.7454 |
-| 伦敦大本钟 | 51.5007 | -0.1246 |
-| 罗马斗兽场 | 41.8902 | 12.4922 |
+| 名称 | 坐标 (WGS-84) | 说明 |
+|------|---------------|------|
+| tiananmen | 39.9073, 116.391215 | 天安门 |
+| guomao | 39.90775, 116.455672 | 国贸CBD |
+| wangjing | 39.99271, 116.47673 | 望京SOHO |
+| shanghai | 31.240807, 121.485998 | 上海外滩 |
+| shenzhen | 22.54600, 114.05790 | 深圳市民中心 |
+| paris | 48.8584, 2.2945 | 巴黎埃菲尔铁塔 |
+| newyork | 40.7580, -73.9855 | 纽约时代广场 |
+| tokyo | 35.6586, 139.7454 | 东京塔 |
+| london | 51.5074, -0.1278 | 伦敦大本钟 |
 
 ## 设置
 
@@ -173,17 +173,13 @@ Android 12 及以上可以直接用，手机上不装任何 App——通过 adb 
 HarmonyOS 2/3/4 走的是安卓那套接口，理论上同样可用。**HarmonyOS NEXT（5/6）不支持**：华为已在该系统版本中移除"选择模拟位置信息应用"，且模拟位置权限只开放给系统应用，这是厂商在产品层面关掉的，软件绕不过去。
 
 ### 修改的位置会被发现吗？
-**有可能。** iOS 15 及以上的 App 可通过 [`isSimulatedBySoftware`](https://developer.apple.com/documentation/corelocation/cllocationsourceinformation/issimulatedbysoftware) 检查软件模拟标记，Android 12 及以上的 App 可通过 [`Location.isMock()`](https://developer.android.com/reference/android/location/Location#isMock()) 检查模拟标记。打卡、银行、游戏等 App 是否检查和拒绝模拟位置，取决于各自规则。
-
-### 为什么恢复真实定位后，地图还停在原来的位置？
-
-停止模拟后，手机可能还在等待新的定位结果。请先保持 USB 连接，轻点 iPhone「地图」里的定位箭头回到当前位置。如果蓝色圆圈较大，表示当前位置仍是估算值。可参考 [Apple 定位服务说明](https://support.apple.com/zh-cn/102515)。
+会。iOS 15+ 的定位带有 `isSimulatedBySoftware` 标记；Android 12+ 的定位带有 mock 标记并伴随系统通知。打卡、银行、游戏类 App 普遍会检测并拒绝。本工具不做任何"防检测"承诺。
 
 ### 如何安装 fakeGPS？
 推荐从 [GitHub Releases](https://github.com/sixzjd/fakeGPS-for-iPhone/releases/latest) 或官网 [fakegps.sixzjd.sbs](https://fakegps.sixzjd.sbs) 下载可执行文件，开箱即用；也可以克隆源码运行。
 
 ### 支持哪些城市的地标？
-内置北京、上海、广州、巴黎、纽约、东京、伦敦和罗马的 [10 个地点](#内置地点)。点击预设会直接将位置应用到设备。
+内置天安门、国贸CBD、望京SOHO、上海外滩、深圳市民中心、巴黎埃菲尔铁塔、纽约时代广场、东京塔、伦敦大本钟等 9 个全球地标，还支持自定义添加。
 
 
 ## 免责声明
