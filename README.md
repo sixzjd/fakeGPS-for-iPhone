@@ -14,7 +14,7 @@
 - **虚拟定位**：将 iPhone 定位修改到世界上任意位置
 - **简约 GUI**：基于 pywebview 的黑白地图界面，高德瓦片 + Leaflet 渲染
 - **地点搜索**：高德 API 关键词搜索，下拉框选结果
-- **GPX 轨迹**：支持轨迹、路线和航点。相邻点有时间戳时按时间差播放，缺失或倒序时按 5 km/h 估算。进度显示已处理的点数。
+- **GPX 轨迹**：支持轨迹、路线和航点。相邻点有时间戳时按时间差播放，缺失或倒序时按 5 km/h 估算。进度显示已处理的点数。播放完成后保留终点，点击恢复真实定位即可结束模拟。
 - **坐标转换**：自动 GCJ-02（高德）→ WGS-84（GPS）偏移
 - **一键恢复**：停止模拟定位。请保持 USB 连接，等停止命令发送后再拔线。地图可能暂时显示上次位置，收到新定位后才会更新。
 - **安卓支持**：Android 12+ 同样免安装，通过 adb 的 test provider 注入（手机上不装任何 App）
@@ -190,7 +190,7 @@ FakeGPS is a cross-platform utility for setting a temporary virtual GPS location
 ### Highlights
 
 - Set a location by clicking the map, searching a place, or entering coordinates
-- Play GPX tracks, routes and waypoints using timestamps, with a 5 km/h fallback for missing or reversed times
+- Play GPX tracks, routes and waypoints using timestamps, with a 5 km/h fallback for missing or reversed times. The final point stays active until you restore real GPS or change locations.
 - Convert between AMap GCJ-02 coordinates and GPS WGS-84 automatically
 - Restore the iPhone's real location at any time
 - Android 12+ supported with nothing installed on the phone (injected over adb)

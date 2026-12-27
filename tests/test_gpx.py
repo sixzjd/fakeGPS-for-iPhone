@@ -50,9 +50,24 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(core, "_get_device_session_context", return_value=(27, "device")), \
              patch.object(core, "ensure_tunneld", return_value=True), \
              patch.object(core, "_open_dvt_session", side_effect=[(AsyncMock(), first), (AsyncMock(), second)]):
-            await core.play_gpx_file(self.path, progress=lambda i, n: progress.append((i, n)))
+            session = await core.play_gpx_file(self.path, progress=lambda *args: progress.append(args))
         second.set.assert_awaited_once_with(1, 2.000001)
-        self.assertEqual(progress, [(1, 2), (2, 2)])
+        self.assertEqual(progress, [(1, 2, 1, 2), (2, 2, 1, 2.000001)])
+        self.assertIs(session["sim"], second)
+        first.__aexit__.assert_awaited_once()
+        second.__aexit__.assert_not_awaited()
+
+    async def test_single_point_stays_active_until_restored(self):
+        self.write('<wpt lat="1" lon="2"/>')
+        provider, sim = AsyncMock(), AsyncMock()
+        with patch.object(core, "_get_device_session_context", return_value=(27, "device")), \
+             patch.object(core, "ensure_tunneld", return_value=True), \
+             patch.object(core, "_open_dvt_session", return_value=(provider, sim)):
+            result = await core.play_gpx_file(self.path)
+        sim.set.assert_awaited_once_with(1, 2)
+        self.assertEqual(result, {"provider": provider, "sim": sim, "ios_major": 27})
+        provider.__aexit__.assert_not_awaited()
+        sim.__aexit__.assert_not_awaited()
 
     async def test_cancel_closes_legacy_session(self):
         self.write('<wpt lat="1" lon="2"/><wpt lat="2" lon="3"/>')
@@ -62,7 +77,7 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
              patch.object(core, "_get_lockdown", return_value=lockdown), \
              patch.object(core, "ensure_developer_image"), \
              patch("pymobiledevice3.services.simulate_location.DtSimulateLocation", return_value=AsyncMock()):
-            task = asyncio.create_task(core.play_gpx_file(self.path, progress=lambda i, n: started.set()))
+            task = asyncio.create_task(core.play_gpx_file(self.path, progress=lambda *args: started.set()))
             await asyncio.wait_for(started.wait(), 2)
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):

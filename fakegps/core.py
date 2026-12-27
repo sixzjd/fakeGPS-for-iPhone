@@ -708,7 +708,7 @@ async def clear_location(serial=None):
 
 
 async def play_gpx_file(filepath, serial=None, speed_kmh=5.0, progress=None):
-    """Play validated points and resume on the first unsent point after reconnect."""
+    """Return the live endpoint session to the caller, just like set_location."""
     from .gpx import playback_points
 
     points = playback_points(filepath, speed_kmh)
@@ -726,17 +726,19 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0, progress=None):
             await sim.set(lat, lon)
             next_point += 1
             if progress:
-                progress(next_point, len(points))
+                progress(next_point, len(points), lat, lon)
 
     if major < 17:
         from pymobiledevice3.services.simulate_location import DtSimulateLocation
         lockdown = await _get_lockdown(serial=serial)
         try:
             await ensure_developer_image(lockdown)
-            await play(DtSimulateLocation(lockdown))
-        finally:
+            sim = DtSimulateLocation(lockdown)
+            await play(sim)
+            return {"lockdown": lockdown, "sim": sim, "ios_major": major}
+        except BaseException:
             await lockdown.close()
-        return
+            raise
 
     if not ensure_tunneld():
         raise ConnectionError(_tunneld_error or "tunneld is not ready on 127.0.0.1:49151")
@@ -745,12 +747,15 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0, progress=None):
         try:
             provider, sim = await _open_dvt_session(udid)
             await play(sim)
-            return
+            # Closing DVT immediately cancels the last fix on real iPhones.
+            return {"provider": provider, "sim": sim, "ios_major": major}
+        except asyncio.CancelledError:
+            await _close_dvt_session(provider, sim)
+            raise
         except Exception as exc:
+            await _close_dvt_session(provider, sim)
             if attempt == 2:
                 raise ConnectionError(f"GPX playback failed after 3 attempts: {exc}") from exc
-        finally:
-            await _close_dvt_session(provider, sim)
         await asyncio.sleep(1 + attempt)
 
 

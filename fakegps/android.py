@@ -423,5 +423,5 @@ def play_gpx(session, filepath, speed_kmh=5.0, cancel=None, progress=None):
             time.sleep(delay)
         session.set(latitude, longitude)
         if progress:
-            progress(index, len(points))
+            progress(index, len(points), latitude, longitude)
     return True

@@ -2176,13 +2176,22 @@ function playGpx() {
   }
 }
 
-function gpxProgress(index, total) {
+function gpxProgress(index, total, lat, lon) {
   if (!window._gpxPlaying) return;
+  selectedLat = lat;
+  selectedLng = lon;
+  document.getElementById('coordsDisplay').textContent = lat.toFixed(6) + ', ' + lon.toFixed(6);
+  showLocationActive(lat, lon);
+  document.getElementById('coordsHint').textContent = 'GPX playing · ' + index + ' / ' + total;
   document.getElementById('gpxProgressBar').style.width = (100 * index / total) + '%';
   document.getElementById('playGpxBtn').textContent = 'Stop · ' + index + ' / ' + total;
 }
 
-function gpxFinished(outcome) {
+function gpxFinished(outcome, active) {
+  if (active === false) hideLocationActive();
+  document.getElementById('coordsHint').textContent = outcome === 'finished'
+    ? 'GPX finished · Last location active'
+    : (outcome === 'stopped' ? 'GPX stopped' : 'GPX failed · Check the log');
   window._gpxPlaying = false;
   document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play GPX';
   document.getElementById('gpxProgress').classList.remove('visible');

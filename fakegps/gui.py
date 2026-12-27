@@ -749,9 +749,9 @@ class API:
 
         cancel = threading.Event()
 
-        def progress(index, total):
+        def progress(index, total, lat, lon):
             if not cancel.is_set():
-                self._js(_js_call("gpxProgress", index, total))
+                self._js(f"gpxProgress({index}, {total}, {lat}, {lon})")
 
         def _worker():
             outcome = "stopped"
@@ -775,7 +775,7 @@ class API:
                     self._gpx_future = future
                     if cancel.is_set():
                         future.cancel()
-                    future.result()
+                    self._active_sim = future.result()
                 if not cancel.is_set():
                     outcome = "finished"
             except concurrent.futures.CancelledError:
@@ -787,7 +787,7 @@ class API:
             finally:
                 self._gpx_future = None
                 self._gpx_cancel = None
-                self._js(_js_call("gpxFinished", outcome))
+                self._js(f"gpxFinished({_js_literal(outcome)}, {json.dumps(self._active_sim is not None)})")
 
         with self._op_lock:
             if self._gpx_cancel is not None:
