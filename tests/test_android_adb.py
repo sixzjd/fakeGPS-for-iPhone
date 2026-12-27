@@ -333,6 +333,8 @@ def test_adb_discovery(h):
         os.environ["USERPROFILE"] = tmp
         os.environ["LOCALAPPDATA"] = tmp
         os.environ.pop("FAKEGPS_ADB", None)
+        os.environ.pop("ANDROID_HOME", None)
+        os.environ.pop("ANDROID_SDK_ROOT", None)
         os.environ["PATH"] = ""
 
         check("no adb anywhere reports None instead of raising",
