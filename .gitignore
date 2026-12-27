@@ -12,3 +12,4 @@ build/
 *.spec.bak
 *.png
 !icon.png
+vendor/

@@ -1,5 +1,5 @@
 param(
-  [string]$Root = (Join-Path $PSScriptRoot 'dist\FakeGPS')
+  [string]$Root = (Join-Path $PSScriptRoot '..\dist\FakeGPS')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,7 +54,7 @@ if ($dlls.Count -ne 1 -or $dlls[0].FullName -ne (Resolve-Path $runtimeDll).Path)
 }
 
 Write-Host "Checking packaged Python.Runtime.Loader.Initialize"
-python (Join-Path $PSScriptRoot 'check_pythonnet_runtime.py') $runtimeDll
+python (Join-Path $PSScriptRoot '..\scripts\check_pythonnet_runtime.py') $runtimeDll
 
 $stdout = Join-Path $logs 'stdout.log'
 $stderr = Join-Path $logs 'stderr.log'

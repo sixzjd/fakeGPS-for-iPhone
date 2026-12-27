@@ -58,16 +58,22 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
     # the TCP tunnel lives in pymobiledevice3.remote.tunnel_service.
     import importlib
 
+    # fakegps.gpx and fakegps.android are only ever imported from inside
+    # functions, so nothing in the GUI startup path proves the bundle carries
+    # them -- a dropped module would surface as the user pressing a button.
     _SELFTEST_MODULES = (
         "pymobiledevice3.usbmux",
         "pymobiledevice3.lockdown",
         "pymobiledevice3.services.simulate_location",
+        "pymobiledevice3.services.mobile_image_mounter",
         "pymobiledevice3.services.dvt.instruments.dvt_provider",
         "pymobiledevice3.services.dvt.instruments.location_simulation",
         "pymobiledevice3.tunneld.api",
         "pymobiledevice3.tunneld.server",
         "pymobiledevice3.remote.common",
         "pymobiledevice3.remote.tunnel_service",
+        "fakegps.gpx",
+        "fakegps.android",
     )
 
     # Value-level checks.  tunnel_service imports sslpsk_pmd3 inside a
@@ -91,6 +97,8 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
     # cannot reach.  So: fail the build where the path can work, and report it
     # loudly on Windows rather than blocking the release over it.
     _SELFTEST_CHECKS = len(_SELFTEST_MODULES) + (2 if sys.version_info < (3, 13) else 1)
+    if getattr(sys, "frozen", False):
+        _SELFTEST_CHECKS += 1
 
     _failed = []
     _warned = []
@@ -120,6 +128,27 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
                 _failed.append(_reason)
     except Exception as _exc:
         _failed.append(f"tcp tunnel probe: {type(_exc).__name__}: {_exc}")
+
+    # adb *is* the Android feature: platform-tools only ships with an SDK, so a
+    # bundle without one fails for every user at the very first step -- and the
+    # field log proved it ("adb was not found").  CI downloads platform-tools
+    # into vendor/ before building, so a release bundle missing it is a broken
+    # build, not an optional extra.
+    if getattr(sys, "frozen", False):
+        try:
+            from fakegps import android as _android
+
+            _bundled = os.path.join(getattr(sys, "_MEIPASS", ""), "platform-tools",
+                                    "adb.exe" if os.name == "nt" else "adb")
+            _found = _android.find_adb()
+            if not os.path.isfile(_bundled):
+                _failed.append(f"adb is not bundled ({_bundled} does not exist) "
+                               "-- Android support would be dead on arrival")
+            elif _found != _bundled:
+                _failed.append(f"bundled adb was not selected by find_adb() "
+                               f"(got {_found!r}, wanted {_bundled!r})")
+        except Exception as _exc:
+            _failed.append(f"bundled adb probe: {type(_exc).__name__}: {_exc}")
 
     for _line in _warned:
         print(f"WARN {_line}")

@@ -1,7 +1,5 @@
-# Pinned: 11.14.0 silently changes what gets bundled (~1 MB smaller on macOS),
-# so an unpinned range turns every rebuild into an untested device-layer change.
-# Bump deliberately, and re-run the --selftest CI guard plus a real-device check.
-pymobiledevice3==11.12.5
+# Stable RemoteXPC handshake identity for repeated connections on iOS 27.3.
+pymobiledevice3==11.84.0
 
 # For GUI mode
 pywebview==5.4

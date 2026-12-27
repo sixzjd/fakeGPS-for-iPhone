@@ -1,4 +1,4 @@
-# FakeGPS v6.2.3 - iPhone 虚拟定位工具 | iOS GPS 模拟器
+# FakeGPS v6.2.5 - iPhone 虚拟定位工具 | iOS GPS 模拟器
 
 [中文](#中文) · [English](#english)
 
@@ -16,7 +16,8 @@
 - **地点搜索**：高德 API 关键词搜索，下拉框选结果
 - **GPX 轨迹**：支持 GPX 文件播放，模拟步行/驾车轨迹
 - **坐标转换**：自动 GCJ-02（高德）→ WGS-84（GPS）偏移
-- **一键恢复**：随时恢复真实 GPS 定位
+- **一键恢复**：停止模拟定位。请保持 USB 连接，等停止命令发送后再拔线。地图可能暂时显示上次位置，收到新定位后才会更新。
+- **安卓支持**：Android 12+ 同样免安装，通过 adb 的 test provider 注入（手机上不装任何 App）
 - **跨平台**：macOS（WebKit）+ Windows（Edge WebView2）
 
 ## 下载安装
@@ -53,6 +54,21 @@ python run_gui.py
 - 用**数据线**连接（不能只充电的线）
 - iPhone 上点**"信任此电脑"**并输入密码
 - iOS 16+ 需开启**开发者模式**（设置 → 隐私与安全性 → 开发者模式）
+- iOS 17+ 首次设置位置时系统会请求一次管理员权限，用于 tunneld 隧道服务；**iOS 16 及以下不需要管理员权限**
+- iOS 15/16 首次注入前会自动从 github.com 下载对应版本的开发者镜像（约 10 MB）并缓存在电脑上，
+  之后不再需要联网；校园网等屏蔽 GitHub 的网络只有第一次需要挂代理
+
+### 安卓 / 澎湃OS 设置
+- **Android 12 及以上**。更低版本系统没有 `cmd location providers` 接口，需要在手机上安装一个 mock 应用，FakeGPS 不提供
+- 开发者选项 → 打开 **USB 调试**，插入电脑后在手机上点 **"允许 USB 调试"**
+- 手机上**不需要安装任何 App**
+- **不需要另外安装 adb**：安装包已内置 adb。若你本机已有 `FAKEGPS_ADB` 指向的 adb，会优先使用它；
+  找不到 adb 时日志会直接说明缺 adb，而不是显示"未检测到设备"
+- 小米（MIUI / 澎湃OS）额外需要开发者选项里的 **USB 调试（安全设置）**
+  （需要登录小米账号并插入 SIM 卡）。**USB 安装** 不用开：FakeGPS 不在手机上装任何东西，
+  缺这项时日志里的 Permission Denial 会直接点名这个开关
+- 注入的位置会被系统标记为 mock 位置，Android 12+ 会显示系统通知；打卡、银行、游戏类
+  App 普遍能识别并可能拒绝
 
 ## 使用方式
 
@@ -119,13 +135,15 @@ python run_gui.py
 
 ```bash
 pip install pyinstaller
-pyinstaller fakegps.spec --clean -y
+pyinstaller packaging/fakegps.spec --clean -y
 # 产物在 dist/ 目录
 ```
 
 macOS 产出 `FakeGPS.app`，Windows 产出 `FakeGPS/` 文件夹。
 
-GitHub Actions 会在每次 Release 时自动构建 macOS + Windows 双平台产物并上传。
+本地打包如需内置 ADB，请先将对应系统的 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) 解压到 `vendor/platform-tools/`。GitHub Actions 会自动下载。
+
+提交到 main 或提交 PR 时，CI 会校验版本、运行测试并构建两个平台的安装包。准备发布时，在 GitHub Actions 的 CI 页面选择 main，手动运行并输入与 `fakegps/__init__.py` 一致的版本号（如 `X.Y.Z`）。两个安装包通过测试和 SHA256 校验后，工作流会创建 Release 草稿，供真机验收后发布。
 
 
 ## 常见问题
@@ -137,7 +155,16 @@ fakeGPS 是一款跨平台（macOS + Windows）iPhone 虚拟定位工具，可�
 完全不需要。fakeGPS 基于 pymobiledevice3 协议与 iPhone 通信，不需要在 iPhone 上安装任何 App 或进行越狱操作。
 
 ### fakeGPS 支持哪些 iOS 版本？
-支持 iOS 16 及以上版本。iOS 17+ 的 tunneld 隧道服务由 GUI 自动启动，首次启动时按系统提示授权即可。
+iOS 15 及以上。iOS 15/16 走 lockdown 的 `com.apple.dt.simulatelocation` 服务，**不需要管理员权限**（iOS 16+ 仍需在手机上开启开发者模式）；iOS 17+ 改走 tunneld 隧道，由 GUI 自动启动，首次会请求一次管理员权限。
+
+### 安卓手机能用吗？
+Android 12 及以上可以直接用，手机上不装任何 App——通过 adb 的 test provider 接口注入。Android 11 及以下暂不支持（该系统版本没有这个接口，需要装一个手机端 mock 应用）。
+
+### 鸿蒙支持吗？
+HarmonyOS 2/3/4 走的是安卓那套接口，理论上同样可用。**HarmonyOS NEXT（5/6）不支持**：华为已在该系统版本中移除"选择模拟位置信息应用"，且模拟位置权限只开放给系统应用，这是厂商在产品层面关掉的，软件绕不过去。
+
+### 修改的位置会被发现吗？
+会。iOS 15+ 的定位带有 `isSimulatedBySoftware` 标记；Android 12+ 的定位带有 mock 标记并伴随系统通知。打卡、银行、游戏类 App 普遍会检测并拒绝。本工具不做任何"防检测"承诺。
 
 ### 如何安装 fakeGPS？
 推荐从 [GitHub Releases](https://github.com/sixzjd/fakeGPS-for-iPhone/releases/latest) 或官网 [fakegps.sixzjd.sbs](https://fakegps.sixzjd.sbs) 下载可执行文件，开箱即用；也可以克隆源码运行。
@@ -156,7 +183,7 @@ MIT
 
 ## English
 
-# FakeGPS v6.2.3 - iPhone Virtual Location Tool
+# FakeGPS v6.2.5 - iPhone Virtual Location Tool
 
 FakeGPS is a cross-platform utility for setting a temporary virtual GPS location on an iPhone over USB. It runs on macOS and Windows, with no jailbreak or Xcode required.
 
@@ -166,6 +193,7 @@ FakeGPS is a cross-platform utility for setting a temporary virtual GPS location
 - Play GPX routes using the file's timestamps and speed data
 - Convert between AMap GCJ-02 coordinates and GPS WGS-84 automatically
 - Restore the iPhone's real location at any time
+- Android 12+ supported with nothing installed on the phone (injected over adb)
 - Simple GUI with an interactive map
 
 ### Download
@@ -181,9 +209,21 @@ No Python installation is required for the packaged applications.
 
 ### Requirements
 
-- Connect the iPhone with a data-capable USB cable
+- Connect the phone with a data-capable USB cable
 - Trust the computer on the iPhone
-- iOS 16 or later; iOS 17+ may ask for permission to start the tunneling service
+- iOS 15 or later. iOS 15/16 need no administrator rights; iOS 16+ requires Developer
+  Mode, and iOS 17+ may ask for permission once to start the tunneling service
+- Android 12 or later, with USB debugging enabled. `adb` ships inside the
+  installer, so there is nothing to install; an `adb` named by `FAKEGPS_ADB`
+  takes precedence when you have one
+- Xiaomi MIUI/HyperOS also needs Developer options > "USB debugging (Security
+  settings)" (a Mi account and a SIM are required to turn it on). "USB
+  installation" is **not** needed: nothing is installed on the phone
+- iOS 15/16 fetch the matching developer image (~10 MB) from github.com the
+  first time and cache it on the computer, so only that first run needs a
+  network that reaches GitHub
+- HarmonyOS NEXT (5/6) is **not** supported: Huawei removed the mock-location app
+  option from that OS and keeps the permission system-only
 - Windows users need [Apple Devices](https://apps.microsoft.com/store/detail/apple-devices/9NP83LWLPZ9K)
 
 ### Source setup

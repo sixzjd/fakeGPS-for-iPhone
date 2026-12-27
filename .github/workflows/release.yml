@@ -1,0 +1,64 @@
+name: Stage verified release
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: fakegps-draft-${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: review-candidate-*
+          path: staging
+      - name: Verify packages and create draft for this commit
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/check_version.py "$VERSION"
+          for platform in macos windows; do
+            (cd "staging/review-candidate-$platform" && sha256sum -c "SHA256SUMS-$platform.txt")
+          done
+          mac=staging/review-candidate-macos/FakeGPS-macOS.dmg
+          win=staging/review-candidate-windows/FakeGPS-Windows-Setup.exe
+          test -s "$mac"
+          test -s "$win"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists"
+            exit 1
+          fi
+          git ls-remote --tags https://github.com/"$GITHUB_REPOSITORY".git "refs/tags/v$VERSION" > existing-tag
+          test ! -s existing-tag
+          gh release create "v$VERSION" "$mac" "$win" --target "$GITHUB_SHA" --draft \
+            --title "FakeGPS v$VERSION" --generate-notes
+
+  cleanup-legacy-assets:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove legacy archives after publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' > assets
+          for name in FakeGPS-macOS.zip FakeGPS-Windows.zip; do
+            if grep -Fxq "$name" assets; then
+              gh release delete-asset "$TAG" "$name" --yes
+            fi
+          done

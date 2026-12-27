@@ -139,15 +139,18 @@ def _device_failure_hint(exc, tunneld_ready):
     thing.  Classifying on the innermost exception is what makes this
     reliable, because the outermost one is always our own generic wrapper.
     """
+    from .core import last_ios_major
+
     chain = _exception_chain(exc)
     names = {type(item).__name__ for item in chain}
     text = " ".join(str(item) for item in chain)
 
     if names & {"StartServiceError", "InvalidServiceError", "DeviceFeatureNotSupportedError"}:
-        return ("The iPhone refused the developer service. On iOS 16+ turn on "
-                "Settings > Privacy & Security > Developer Mode, and make sure a "
-                "Developer Disk Image is mounted (pymobiledevice3 mounter auto-mount), "
-                "then retry.")
+        return ("The device refused the developer service. iOS 16 and below need a "
+                "Developer Disk Image mounted -- FakeGPS downloads and mounts it "
+                "automatically, which requires network access and an unlocked "
+                "device. iOS 17+ also needs Settings > Privacy & Security > "
+                "Developer Mode. Unlock the device and retry.")
     if names & {"PasswordRequiredError", "PasswordProtectedError"} or "PasswordProtected" in text:
         return "Unlock the iPhone, tap Trust on the prompt, then retry."
     if names & {"UserDeniedPairingError", "InvalidHostIDError"} or "UserDenied" in text:
@@ -156,13 +159,135 @@ def _device_failure_hint(exc, tunneld_ready):
                 "the cable and tap Trust, then retry.")
     if "NoDeviceConnectedError" in names:
         return "No iPhone found over USB. Reconnect the cable and retry."
-    if "TunneldConnectionError" in names or not tunneld_ready():
+    if names & {"BrokenPipeError", "IncompleteReadError", "ReadError", "WriteError",
+                "ConnectionResetError", "RemoteDisconnected"}:
+        # Almost always the developer-image stream being cut (device slept,
+        # cable moved, network dropped) -- nothing to do with tunneld.
+        return ("The USB session dropped mid-operation. Keep the device unlocked "
+                "and connected and retry; if it happened during the developer "
+                "image download, the image is cached after the first success.")
+    if "Developer image" in text:
+        # Same wording the mount itself logged, so the two can never drift.
+        from .core import mount_advice
+        return mount_advice()
+    if "TunneldConnectionError" in names or "tunneld" in text.lower():
         return ("tunneld could not start automatically. Approve the password/UAC "
                 "prompt and retry.")
-    return "tunneld is running. Check device connection and try again."
+    # iOS 16 and below never start tunneld, so "not running" is not a
+    # diagnosis there -- only offer the prompt advice when the device could
+    # actually be on the tunnel path.
+    major = last_ios_major()
+    if major is None:
+        return ("FakeGPS could not confirm the iPhone's iOS version, so the "
+                "cause is not clear. Reconnect the cable, unlock the phone and "
+                "retry; the traceback saved to the log file says where it "
+                "stopped.")
+    if major >= 17 and not tunneld_ready():
+        return ("tunneld could not start automatically. Approve the password/UAC "
+                "prompt and retry.")
+    return ("The iPhone rejected the operation. Keep it unlocked and connected "
+            "and retry; the traceback saved to the log file names the exact "
+            "step that failed.")
+
+
+def _win_clipboard():
+    """Return (write, read) callables for the Windows clipboard via ctypes.
+
+    ``clip.exe`` is the usual shortcut, but it needs a byte-order mark for
+    UTF-16 and silently garbles or drops non-ASCII input without one -- in a
+    Chinese log that looks exactly like "Copy did nothing", while still
+    exiting 0.  Writing CF_UNICODETEXT directly has no encoding guesswork and
+    can be read back for an exact comparison.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    # Without these, HANDLEs are truncated to 32-bit on x64 and the copy
+    # appears to work while corrupting the payload.
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    user32.GetClipboardData.argtypes = [ctypes.c_uint]
+
+    def write(text):
+        if not user32.OpenClipboard(wintypes.HWND(0)):
+            raise OSError(f"OpenClipboard failed ({ctypes.GetLastError()}); "
+                          "another app may be holding the clipboard")
+        try:
+            user32.EmptyClipboard()
+            payload = text.encode("utf-16-le") + b"\x00\x00"
+            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+            if not handle:
+                raise OSError("GlobalAlloc returned no memory")
+            locked = kernel32.GlobalLock(handle)
+            if not locked:
+                kernel32.GlobalFree(handle)
+                raise OSError("GlobalLock failed")
+            ctypes.memmove(locked, payload, len(payload))
+            kernel32.GlobalUnlock(handle)
+            # On success the clipboard owns the handle -- never free it here.
+            if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+                kernel32.GlobalFree(handle)
+                raise OSError(f"SetClipboardData failed ({ctypes.GetLastError()})")
+        finally:
+            user32.CloseClipboard()
+
+    def read():
+        if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return ""
+        if not user32.OpenClipboard(wintypes.HWND(0)):
+            return None
+        try:
+            handle = user32.GetClipboardData(CF_UNICODETEXT)
+            locked = kernel32.GlobalLock(handle)
+            if not locked:
+                return None
+            try:
+                size = kernel32.GlobalSize(handle)
+                raw = ctypes.string_at(locked, size)
+            finally:
+                kernel32.GlobalUnlock(handle)
+            return raw.decode("utf-16-le", "replace").rstrip("\x00")
+        finally:
+            user32.CloseClipboard()
+
+    return write, read
 
 
 _CONFIG_FILE = Path.home() / ".fakegps_config.json"
+
+
+def build_banner():
+    """A one-line identification of *this* artifact, for the on-screen log.
+
+    Two different builds can carry the same version number, and a tester
+    reporting "still broken" then cannot say which one they ran.  The frozen
+    bundle's mtime is the PyInstaller build time, so it separates them.  adb is
+    named too, because Android support lives or dies on whether the bundle
+    carries it.
+    """
+    from . import android
+
+    if getattr(sys, "frozen", False):
+        try:
+            stamp = time.strftime(
+                "%Y-%m-%d %H:%M",
+                time.localtime(os.path.getmtime(sys.executable)))
+        except OSError:
+            stamp = "unknown"
+    else:
+        stamp = "from source"
+    adb = android.find_adb()
+    return (f"FakeGPS {__version__} (built {stamp}) | adb: "
+            + (adb if adb else "NOT FOUND -- Android is unavailable"))
 
 
 class API:
@@ -172,34 +297,200 @@ class API:
         self._window = None
         self._active_sim = None
         self._gpx_future = None
+        self._gpx_cancel = None
+        self._scanning = False
+        self._banner_logged = False
+        self._op_lock = threading.Lock()
+        self._active_op = None
+        # A device operation that has produced nothing for this long is treated
+        # as lost; see _claim.
+        self._OP_STALE_AFTER = 600
         self._ready = threading.Event()
 
     def set_window(self, window):
         self._window = window
 
+    def _claim(self, operation):
+        """Start *operation* unless another device operation is in flight.
+
+        Every iOS path opens its own lockdown connection, and the developer
+        image download over that connection is not safe to run twice at once:
+        the field log showed three Set-Location clicks producing three
+        concurrent "Mounting..." lines and then BrokenPipeError.  A second
+        click is refused instead of corrupting the first one's session.
+
+        The claim carries its start time because a refused click is only good
+        advice while the first operation is actually progressing.  The same
+        field log then showed that one hung mount refusing every click for 32
+        minutes and counting -- an app that is quietly dead.  Past
+        ``_OP_STALE_AFTER`` the old operation is abandoned instead: its
+        connection leaks, which is far cheaper than locking the user out.
+        """
+        now = time.monotonic()
+        with self._op_lock:
+            active = self._active_op
+            if active is not None:
+                name, started = active
+                waited = int(now - started)
+                if waited < self._OP_STALE_AFTER:
+                    self._log(f"{name} is still running ({waited} s) -- "
+                              f"{operation} ignored. Wait for it to finish.", "warn")
+                    return False
+                self._log(f"{name} has produced nothing for {waited} s, so it is "
+                          f"being abandoned and {operation} started instead. If "
+                          "this repeats, the iPhone's developer image download is "
+                          "the step to look at.", "error")
+            self._active_op = (operation, now)
+        return True
+
+    def _release(self):
+        with self._op_lock:
+            self._active_op = None
+
+    def _scan_android(self):
+        """Return ``(adb, usable_devices, note)`` for the Android side.
+
+        *note* carries the reason an Android phone produced no usable target
+        (adb missing, or a device stuck unauthorised).  Without it those cases
+        are indistinguishable from "nothing plugged in".
+        """
+        from . import android
+
+        adb_path = android.find_adb()
+        if not adb_path:
+            # Releases bundle platform-tools inside the app, so reaching here
+            # means the bundle is incomplete -- an installed SDK is the only
+            # way an ordinary user could get adb at all.
+            return None, [], ("adb was not found. This build should ship its "
+                              "own copy inside the app; reinstall the latest "
+                              "package, or point FAKEGPS_ADB at a "
+                              "platform-tools adb")
+        adb = android.Adb(adb_path)
+        try:
+            devices = android.list_devices(adb)
+        except android.AndroidError as exc:
+            return adb, [], f"adb could not enumerate devices: {exc}"
+        usable = [d for d in devices if d.usable]
+        note = ""
+        if not usable and devices:
+            stuck = ", ".join(f"{d.serial[:10]} ({d.state})" for d in devices)
+            note = (f"adb sees a device but cannot drive it: {stuck} — accept the "
+                    "\"Allow USB debugging\" prompt on the phone")
+        return adb, usable, note
+
+    def _open_android_session(self):
+        """Open (but do not start) an Android mock session, or None for iOS.
+
+        An iPhone always wins, because that is the behaviour every existing
+        build had and the frontend offers no way to choose between devices:
+        #deviceSelect has no change handler and no serial is ever passed back.
+        """
+        from . import android
+
+        ios_present = None
+        try:
+            from pymobiledevice3.usbmux import list_devices as list_usbmux
+            from .core import run_async
+            ios_present = bool(run_async(list_usbmux()))
+        except Exception as exc:
+            # Windows without Apple's Mobile Device Service fails here, and an
+            # unknown iPhone must not be treated as a present one -- that would
+            # send an Android-only user down the iOS path and report an
+            # iOS-shaped error.
+            self._log(f"iPhone enumeration failed: {exc}", "warn")
+        if ios_present:
+            return None
+
+        adb, usable, note = self._scan_android()
+        if note:
+            self._log(note, "warn")
+        if not usable:
+            return None
+        device = usable[0]
+        name = device.model or f"{device.serial[:8]}..."
+        self._log(f"Target: {name} via adb (no iPhone connected)")
+        return android.open_session(adb, device.serial, name=name)
+
+    def _is_android_session(self):
+        from . import android
+        sim = self._active_sim
+        return sim if isinstance(sim, android.MockSession) else None
+
+    def _android_teardown_target(self):
+        """An Android phone to drop test providers from, when no session ran.
+
+        After an app restart the mock is still live on the phone but this
+        process holds no MockSession, and without this the Android user's
+        "Restore Real GPS" would fall through to the iOS path and fail.
+        """
+        from . import android
+
+        ios_present = False
+        try:
+            from pymobiledevice3.usbmux import list_devices as list_usbmux
+            from .core import run_async
+            ios_present = bool(run_async(list_usbmux()))
+        except Exception as exc:
+            # "Cannot enumerate the iPhone" is not "an iPhone is connected".
+            # Treating the two alike made Restore Real GPS fall through to the
+            # iOS path on any host without Apple's Mobile Device Service -- the
+            # *only* host an Android user has -- and the phone was left mocked.
+            self._log(f"iPhone enumeration failed: {exc}", "warn")
+        if ios_present:
+            return None
+        adb, usable, _note = self._scan_android()
+        if adb is None or not usable:
+            return None
+        device = usable[0]
+        return adb.for_device(device.serial), (device.model or f"{device.serial[:8]}...")
+
+    def _android_died(self, session, message):
+        """Report a mock that stopped holding on its own.
+
+        The injection thread is the only thing keeping the phone mocked, so if
+        it gives up the badge must stop claiming the location is active --
+        otherwise the user believes the spoof is live while the device reports
+        its real GPS.  Ignored when a later operation has already replaced this
+        session: that thread finishing then is not a failure of the new set.
+        """
+        if self._active_sim is not session:
+            return
+        self._log(f"Android mock stopped: {message}", "error")
+        self._js(_js_call("showToast", "Mock stopped — see the log", "error"))
+        self._js("locationFailed()")
+
     def _cleanup_active_sim(self):
         """Close previous location simulation to free the DVT session."""
         if self._active_sim:
+            sim = self._active_sim
+            self._active_sim = None
+            from . import android
+            if isinstance(sim, android.MockSession):
+                try:
+                    sim.stop()
+                except android.AndroidError:
+                    pass
+                return
             try:
-                from .core import run_async
-                sim = self._active_sim
                 ios_major = sim.get("ios_major", 0)
                 if ios_major >= 17:
                     # iOS 17+: close LocationSimulation and DvtProvider
                     loc_sim = sim.get("sim")
                     provider = sim.get("provider")
                     if loc_sim:
+                        from .core import run_async
                         run_async(loc_sim.__aexit__(None, None, None))
                     if provider:
+                        from .core import run_async
                         run_async(provider.__aexit__(None, None, None))
                 else:
                     # iOS <17: close lockdown
+                    from .core import run_async
                     lockdown = sim.get("lockdown")
                     if lockdown:
                         run_async(lockdown.close())
             except Exception:
                 pass
-            self._active_sim = None
 
     def _js(self, code):
         """Evaluate JavaScript in the webview."""
@@ -216,43 +507,94 @@ class API:
     # ── Device Management ──
 
     def refresh_devices(self):
-        """Scan for connected iOS devices and update the UI."""
-        from .core import list_connected_devices, list_android_devices, run_async
+        """Scan for connected phones over both transports and update the UI."""
+        from . import android
+        from .core import DeviceInfo, list_connected_devices, run_async
+
+        if self._scanning:
+            # Each click used to spawn its own scan thread; a field log showed
+            # thirteen scans inside two seconds from one impatient user, each
+            # of which re-ran adb and the iPhone enumeration.
+            return
+        self._scanning = True
 
         def _worker():
             try:
-                devices = run_async(list_connected_devices())
-                android = list_android_devices()
-                if not devices and not android:
+                if not self._banner_logged:
+                    self._banner_logged = True
+                    self._log(build_banner())
+                devices = []
+                try:
+                    devices = run_async(list_connected_devices())
+                except Exception as e:
+                    # A broken iPhone transport -- no Apple Mobile Device
+                    # Service on Windows, for instance -- must not also hide
+                    # Android phones, so report it and carry on.
+                    self._log(f"iPhone scan failed: {_describe_error(e)}", "warn")
+                adb, android_devices, note = self._scan_android()
+                infos = list(devices)
+                for d in android_devices:
+                    try:
+                        release, _api = android.os_version(adb.for_device(d.serial))
+                    except android.AndroidError:
+                        release = "Unknown"
+                    infos.append(DeviceInfo(udid=d.serial,
+                                            name=d.model or f"{d.serial[:8]}...",
+                                            os_version=release,
+                                            platform="android"))
+                if not infos:
                     self._js("updateDeviceList([])")
+                    if note:
+                        self._log(note, "warn")
                     self._log('No devices found. Check Apple Devices/ADB and USB trust.')
                     return
-                for d in devices:
+                for d in infos:
                     # A device name is user-controlled and routinely contains an
                     # apostrophe ("John's iPhone"), which used to inject a syntax
                     # error here and abort the refresh before the list was sent.
-                    self._log(f"Device: {d.name} | iOS {d.ios_version} | UDID: {d.udid[:12]}...")
+                    self._log(f"Device: {d.label} | UDID: {d.udid[:12]}...")
                 devs_json = json.dumps([{
                     "udid": d.udid,
                     "name": d.name,
-                    "ios_version": d.ios_version
-                } for d in devices])
+                    "platform": d.platform,
+                    "label": d.label
+                } for d in infos])
                 self._js(f"updateDeviceList({devs_json})")
-                if android:
-                    self._log(f"Android detected via ADB: {len(android)} device(s).", "success")
-                self._log(f"Found {len(devices)} iPhone(s).", "success")
+                if note:
+                    self._log(note, "warn")
+                if android_devices:
+                    self._log(f"Found {len(android_devices)} Android device(s) via adb.",
+                              "success")
+                if devices:
+                    # "iPhone" is wrong for the iPad this same path serves.
+                    self._log(f"Found {len(devices)} iOS device(s).", "success")
             except Exception as e:
                 err = _describe_error(e)
                 self._js(_js_call("setDeviceError", err))
                 self._log(f"Device scan error: {err}", "error")
+            finally:
+                self._scanning = False
 
         threading.Thread(target=_worker, daemon=True).start()
 
     # ── Location ──
 
     def set_location(self, lat, lng):
-        """Set simulated GPS location on the connected iPhone."""
+        """Set simulated GPS location on the connected phone."""
+        from . import android
         from .core import set_location, check_tunneld_running, run_async
+
+        if not self._claim("Set location"):
+            # A refused duplicate click is not a failed one.  Reporting it as
+            # locationFailed() told the UI to drop the "location active" badge
+            # even though the spoof from the previous click was still holding,
+            # and printed "Failed" while the first operation was merely still
+            # downloading the developer image -- which is what the field user
+            # read as "肿么还 failed 了".  The hint stays on "Setting location...",
+            # which is the truth, and the in-flight operation resolves it.
+            self._js("showToast('A location operation is already running: "
+                     "this click was ignored', 'info')")
+            return
 
         # Clean up previous simulation if any
         self._cleanup_active_sim()
@@ -262,12 +604,28 @@ class API:
             lat = float(lat)
             lng = float(lng)
         except (TypeError, ValueError) as e:
+            self._release()
             self._log(f"Invalid coordinates: {e}", "error")
+            self._js("locationFailed()")
             return
 
         def _worker():
             try:
                 self._log(f"Setting location: {lat}, {lng}")
+                session = self._open_android_session()
+                if session is not None:
+                    # Held alive because the mock only persists while a thread
+                    # keeps re-injecting it.  Registered before start() so the
+                    # very first tick's failure is reported too.
+                    self._active_sim = session
+                    session.on_die = (lambda message, s=session:
+                                      self._android_died(s, message))
+                    session.start(lat, lng)
+                    self._log(f"Location set to ({lat}, {lng}) on {session.label} "
+                              f"[API {session.api}]", "success")
+                    self._js("showToast('Location set!', 'success')")
+                    self._js(f"showLocationActive({lat}, {lng})")
+                    return
                 result = run_async(set_location(lat, lng))
                 # Keep references alive so the simulation persists
                 self._active_sim = result
@@ -282,8 +640,12 @@ class API:
                 self._js(_js_call("showToast", f"Failed: {err}", "error"))
                 self._js("locationFailed()")
                 self._log(f"Full traceback saved to {app_log_path()}", "warn")
-                # Point at the real cause rather than guessing at tunneld.
-                self._log(_device_failure_hint(e, check_tunneld_running), "warn")
+                # An AndroidError already names its own remedy; the tunneld
+                # hint below is iOS-only and would misdirect.
+                if not isinstance(e, android.AndroidError):
+                    self._log(_device_failure_hint(e, check_tunneld_running), "warn")
+            finally:
+                self._release()
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -291,20 +653,62 @@ class API:
         """Clear simulated location (restore real GPS)."""
         from .core import clear_location, run_async
 
-        # Clean up active simulation first
-        self._cleanup_active_sim()
+        if not self._claim("Restore location"):
+            self._js("showToast('Device busy. Retry restore when the operation finishes.', 'info')")
+            return
 
         def _worker():
+            from . import android
             try:
+                self._js("document.getElementById('coordsHint').textContent = 'Stopping simulation...'")
+                if self._gpx_cancel is not None or self._gpx_future is not None:
+                    self.stop_gpx()
+                session = self._is_android_session()
+                # Clean up active simulation first; a running MockSession
+                # tears its own providers down there, so only the no-session
+                # case needs a device.
+                self._cleanup_active_sim()
+                target = None
+                if session is not None:
+                    target = (session.label, None)
+                else:
+                    resolved = self._android_teardown_target()
+                    if resolved is not None:
+                        device_adb, name = resolved
+                        target = (f"{name} (Android)", device_adb)
+
                 self._log("Restoring real location...")
-                run_async(clear_location())
-                self._log("Real location restored.", "success")
-                self._js("showToast('Real location restored', 'success')")
-                self._js("document.getElementById('coordsHint').textContent = 'Real location active'")
+                if target is not None:
+                    label, device_adb = target
+                    if device_adb is not None:
+                        android.remove_test_providers(device_adb)
+                    # Dropping our own test providers is the most a host may
+                    # do on Android: if the phone has some *other* app
+                    # designated as its mock provider, real GPS is still
+                    # masked, so claiming "restored" here would be false.
+                    self._log(f"FakeGPS test providers removed from {label}. If "
+                              "another mock-location app is selected on the phone, "
+                              "clear it there too.", "success")
+                    self._js(_js_call("showToast", "Mock removed", "success"))
+                    self._js("document.getElementById('coordsHint')"
+                             ".textContent = 'Mock removed'")
+                else:
+                    run_async(clear_location())
+                    message = "Stop command sent. Wait for a fresh location in Maps."
+                    self._log(message, "success")
+                    self._js(_js_call("showToast", message, "success"))
+                    self._js("document.getElementById('coordsHint').textContent = "
+                             "'Simulation stopped. Check Maps for a fresh location.'")
+                self._js("hideLocationActive()")
             except Exception as e:
                 _dump_traceback("clear_location")
                 err = _describe_error(e)
                 self._log(f"Error: {err}", "error")
+                self._js("document.getElementById('coordsHint').textContent = "
+                         "'Restore failed. Check the connection and retry.'")
+                self._js(_js_call("showToast", f"Restore failed: {err}", "error"))
+            finally:
+                self._release()
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -333,10 +737,49 @@ class API:
 
     def play_gpx(self, path, speed_kmh=5.0):
         """Play a GPX file trajectory on the device."""
+        from . import android
         from .core import play_gpx_file, run_async_cancellable
+
+        def _android_worker(session, cancel):
+            self._gpx_cancel = cancel
+            self._active_sim = session
+            session.on_die = (lambda message, s=session:
+                              self._android_died(s, message))
+            try:
+                if not session.alive:
+                    session.begin()
+                self._log(f"Playing GPX on {session.label}: {path}")
+                finished = android.play_gpx(session, path, speed_kmh, cancel=cancel)
+                self._js("gpxFinished()")
+                if finished:
+                    self._log("GPX playback finished.", "success")
+                else:
+                    self._log("GPX playback stopped.", "success")
+            except Exception as e:
+                _dump_traceback("play_gpx")
+                self._log(f"GPX error: {_describe_error(e)}", "error")
+                self._js("gpxFinished()")
+            finally:
+                self._gpx_cancel = None
 
         def _worker():
             import concurrent.futures
+            session = self._is_android_session()
+            cancel = threading.Event()
+            if session is None:
+                try:
+                    session = self._open_android_session()
+                except android.AndroidError as e:
+                    self._log(f"GPX error: {e}", "error")
+                    self._js(_js_call("showToast", f"Failed: {e}", "error"))
+                    self._js("gpxFinished()")
+                    return
+            if session is not None:
+                # The frontend never sends speed_kmh (play_gpx is called with
+                # the path only), so Android pacing always uses the default.
+                _android_worker(session, cancel)
+                return
+
             future = run_async_cancellable(play_gpx_file(path))
             self._gpx_future = future
             try:
@@ -360,6 +803,10 @@ class API:
 
     def stop_gpx(self):
         """Cancel an active GPX playback immediately."""
+        cancel = self._gpx_cancel
+        if cancel is not None:
+            cancel.set()
+            return
         future = self._gpx_future
         if future and not future.done():
             future.cancel()
@@ -403,21 +850,77 @@ class API:
     # ── Utilities ──
 
     def copy_text(self, text):
-        """Copy text to clipboard using native OS clipboard (navigator.clipboard
-        requires HTTPS secure context which pywebview local HTML doesn't have)."""
+        """Copy text using the native OS clipboard (navigator.clipboard
+        requires a HTTPS secure context which pywebview local HTML doesn't have).
+
+        Returns the outcome, and verifies it by reading the clipboard back.
+        A field report said "clicked Copy, nothing was copied" while the log
+        showed no failure line: ``clip.exe`` and ``pbcopy`` exit 0 without
+        guaranteeing the pasteboard holds our bytes, so an exit code could not
+        answer the question.  The read-back makes the claim testable, and the
+        log line names the backend and the character count.
+        """
         import subprocess
-        try:
+
+        text = "" if text is None else str(text)
+        backend = None
+        copied = None
+
+        if sys.platform == 'win32':
+            try:
+                write, read = _win_clipboard()
+                write(text)
+                backend = "CF_UNICODETEXT"
+                copied = read()
+            except Exception as exc:
+                self._log(f"Native clipboard unavailable ({exc}); using clip.exe",
+                          "warn")
+
+        if backend is None:
             if sys.platform == 'darwin':
-                process = subprocess.Popen(['pbcopy'], stdin=subprocess.PIPE)
-                process.communicate(text.encode('utf-8'))
+                write_cmd, read_cmd, encoding = ['pbcopy'], ['pbpaste'], 'utf-8'
             elif sys.platform == 'win32':
-                process = subprocess.Popen(['clip.exe'], stdin=subprocess.PIPE)
-                process.communicate(text.encode('utf-16-le'))
+                write_cmd = ['clip.exe']
+                # utf-16 emits the byte-order mark clip.exe needs for Chinese.
+                read_cmd, encoding = None, 'utf-16'
             else:
-                process = subprocess.Popen(['xclip', '-selection', 'clipboard'], stdin=subprocess.PIPE)
-                process.communicate(text.encode('utf-8'))
-        except Exception:
-            pass
+                write_cmd = ['xclip', '-selection', 'clipboard']
+                read_cmd = write_cmd + ['-o']
+                encoding = 'utf-8'
+            try:
+                process = subprocess.run(write_cmd, input=text.encode(encoding),
+                                         timeout=5)
+                if process.returncode != 0:
+                    self._log(f"Clipboard write failed: {write_cmd[0]} exited "
+                              f"{process.returncode}", "error")
+                    return False
+                backend = write_cmd[0]
+                if read_cmd is not None:
+                    read_proc = subprocess.run(read_cmd, capture_output=True,
+                                               timeout=5)
+                    if read_proc.returncode == 0:
+                        copied = read_proc.stdout.decode(encoding, "replace")
+            except (OSError, subprocess.SubprocessError) as exc:
+                self._log(f"Clipboard write failed ({write_cmd[0]}): {exc}",
+                          "error")
+                return False
+
+        if copied is None:
+            # Nothing to compare against -- report the write, not a verdict.
+            self._log(f"Copied {len(text)} characters via {backend} "
+                      "(read-back unavailable)", "warn")
+            return True
+        # Tolerate the trailing-newline and CR/LF differences clipboard
+        # utilities introduce, but a read-back that does not hold our text at
+        # all means the clipboard still contains whatever was there before.
+        wanted = text.strip()
+        if wanted in copied.strip() or (wanted and copied.strip() in wanted):
+            self._log(f"Copied {len(text)} characters via {backend}.", "success")
+            return True
+        self._log(f"Clipboard read-back does not match what FakeGPS sent "
+                  f"({len(text)} characters in, {len(copied)} back via "
+                  f"{backend}). Nothing usable was copied.", "error")
+        return False
 
     # ── Updates ──
 
@@ -524,6 +1027,10 @@ def main():
         background_color="#0a0e17",
     )
     api.set_window(window)
+    # Let core narrate slow device steps (developer image download/mount) into
+    # the on-screen log instead of leaving the user staring at a frozen UI.
+    from .core import set_progress_sink
+    set_progress_sink(api._log)
 
     def on_closed():
         # Cleanup active simulation and restore real GPS on close

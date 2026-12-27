@@ -1078,6 +1078,37 @@ html, body {
   padding-left: 2px;
 }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.section-head .section-label { margin-bottom: 0; }
+
+.btn-mini {
+  height: 20px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.btn-mini:hover {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -1263,6 +1294,10 @@ input[readonly] {
   font-size: 11px;
   line-height: 1.6;
   color: var(--text-dim);
+  -webkit-user-select: text;
+     -moz-user-select: text;
+          user-select: text;
+  cursor: text;
 }
 .log-area::-webkit-scrollbar { width: 3px; }
 .log-area::-webkit-scrollbar-track { background: transparent; }
@@ -1595,7 +1630,10 @@ input[readonly] {
 
       <!-- Log -->
       <div class="section animate-in" style="animation-delay: 0.4s">
-        <div class="section-label">Log</div>
+        <div class="section-head">
+          <div class="section-label">Log</div>
+          <button class="btn-mini" onclick="copyLog()" title="Copy the whole log to the clipboard">Copy</button>
+        </div>
         <div class="log-area" id="logArea"></div>
       </div>
 
@@ -1611,7 +1649,6 @@ var _locationActive = false;
 var _coordFormat = 'decimal';
 var _searchResults = [];
 var _activeSearchIdx = -1;
-var _lastSetTitle = '';
 var AMAP_KEY = '';
 var _searchTimer = null;
 
@@ -1831,8 +1868,12 @@ function copyCoords() {
   var text = selectedLat + ', ' + selectedLng;
   // Use pywebview native clipboard (navigator.clipboard needs HTTPS)
   if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.copy_text(text);
-    showToast('Copied: ' + text, 'success');
+    // The toast follows the real result: copy_text verifies the clipboard
+    // read-back and returns whether the text is actually there.
+    window.pywebview.api.copy_text(text).then(function(ok) {
+      showToast(ok ? 'Copied: ' + text : 'Copy failed — see the log',
+                ok ? 'success' : 'error');
+    });
   } else if (navigator.clipboard) {
     navigator.clipboard.writeText(text).then(function() {
       showToast('Copied: ' + text, 'success');
@@ -1844,8 +1885,6 @@ function copyCoords() {
 
 function restoreLocation() {
   document.title = 'CLEAR:now';
-  document.getElementById('coordsHint').textContent = 'Restoring real location...';
-  hideLocationActive();
   if (window.pywebview && window.pywebview.api) {
     window.pywebview.api.clear_location();
   }
@@ -2093,18 +2132,23 @@ var BUILTIN_PLACES = [
 // ── Tunneld Copy ──
 function copyTunneld() {
   var cmd = document.getElementById('tunneldCmd').value;
+  var btn = document.getElementById('copyBtn');
+  var tick = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  var clip = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  function flash() {
+    btn.innerHTML = tick;
+    setTimeout(function() { btn.innerHTML = clip; }, 1500);
+  }
   // Use pywebview native clipboard (navigator.clipboard needs HTTPS)
   if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.copy_text(cmd);
+    window.pywebview.api.copy_text(cmd).then(function(ok) {
+      if (ok) { flash(); showToast('Command copied', 'success'); }
+      else { showToast('Copy failed — see the log', 'error'); }
+    });
   } else if (navigator.clipboard) {
-    navigator.clipboard.writeText(cmd);
+    navigator.clipboard.writeText(cmd).then(flash);
+    showToast('Command copied', 'success');
   }
-  var btn = document.getElementById('copyBtn');
-  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-  setTimeout(function() {
-    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-  }, 1500);
-  showToast('Command copied', 'success');
 }
 
 // ── GPX ──
@@ -2202,14 +2246,14 @@ function updateDeviceList(devices) {
   devices.forEach(function(d, i) {
     var opt = document.createElement('option');
     opt.value = d.udid;
-    opt.textContent = d.name + ' (iOS ' + d.ios_version + ')';
+    opt.textContent = d.label;
     sel.appendChild(opt);
   });
   document.getElementById('statusDot').className = 'status-dot connected';
   document.getElementById('statusText').textContent = devices.length + ' device(s) connected';
   // Update hint with first device
   var d = devices[0];
-  document.getElementById('coordsHint').textContent = 'Device: ' + d.name + ' (iOS ' + d.ios_version + ')';
+  document.getElementById('coordsHint').textContent = 'Device: ' + d.label;
 }
 
 function setDeviceError(err) {
@@ -2245,6 +2289,34 @@ function logMsg(msg, type) {
   area.appendChild(entry);
   area.scrollTop = area.scrollHeight;
 }
+
+// pywebview empties the WKWebView context menu unless started with debug=True,
+// so the log has no native "Copy" entry. This button is the copy path.
+function copyLog() {
+  var text = document.getElementById('logArea').innerText;
+  if (!text.trim()) { showToast('Log is empty', 'info'); return; }
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.copy_text) {
+    window.pywebview.api.copy_text(text).then(function(ok) {
+      showToast(ok ? 'Log copied' : 'Clipboard write failed', ok ? 'success' : 'error');
+    });
+  } else if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(function() {
+      showToast('Log copied', 'success');
+    }, function() {
+      showToast('Clipboard write failed', 'error');
+    });
+  } else {
+    showToast('Clipboard unavailable', 'error');
+  }
+}
+
+// Leaflet's map drag registers a window-level `selectstart` preventDefault and
+// only unregisters it on dragend, so a drag that ends outside that pairing
+// leaves the entire document unable to select text. Stopping the event here
+// keeps the log's own text selectable no matter what the map left behind.
+document.getElementById('logArea').addEventListener('selectstart', function(e) {
+  e.stopPropagation();
+});
 
 // ── pywebview bridge (preferred) ──
 window.addEventListener('pywebviewready', function() {
@@ -2288,14 +2360,8 @@ function startUpdate() {
   }
 }
 
-// ── Legacy document.title bridge (fallback for non-pywebview mode) ──
-(function pollTitle() {
-  var title = document.title;
-  if (title !== _lastSetTitle && title !== 'FakeGPS') {
-    _lastSetTitle = title;
-  }
-  setTimeout(pollTitle, 300);
-})();
+// The legacy document.title bridge is gone: no Python side ever read the
+// title back, so this poll only reassigned a variable every 300 ms forever.
 </script>
 </body>
 </html>

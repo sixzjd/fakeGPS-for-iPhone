@@ -11,7 +11,6 @@ import threading
 import concurrent.futures
 import os
 import sys
-import shutil
 import time
 import shlex
 import socket
@@ -19,11 +18,25 @@ import tempfile
 from dataclasses import dataclass
 
 
+PLATFORM_LABELS = {"ios": "iOS", "android": "Android", "harmonyos": "HarmonyOS"}
+
+
 @dataclass
 class DeviceInfo:
     udid: str
     name: str
-    ios_version: str
+    os_version: str
+    platform: str = "ios"
+
+    @property
+    def label(self) -> str:
+        """Caption for the device list. The frontend used to hardcode the
+        literal '(iOS ' + version, which made any non-iOS device impossible to
+        list without lying about it, so the caption is built here instead."""
+        prefix = PLATFORM_LABELS.get(self.platform, self.platform)
+        if self.os_version and self.os_version != "Unknown":
+            return f"{self.name} ({prefix} {self.os_version})"
+        return f"{self.name} ({prefix})"
 
 
 # ── Internal Helpers ──
@@ -92,7 +105,28 @@ async def _get_device_session_context(serial=None):
         version, udid = await _query_device_info(lockdown)
     finally:
         await lockdown.close()
-    return _ios_major(version), udid
+    major = _ios_major(version)
+    _remember_ios_major(major)
+    return major, udid
+
+
+_ios_major_seen = None
+
+
+def _remember_ios_major(major):
+    global _ios_major_seen
+    _ios_major_seen = major
+
+
+def last_ios_major():
+    """Major version of the device resolved by the most recent operation.
+
+    ``gui._device_failure_hint`` needs this: tunneld only exists on the
+    iOS 17+ path, so the old "approve the password/UAC prompt" advice fired
+    for every unclassified failure and sent iPad 15.8 users hunting for a
+    prompt their device never shows.
+    """
+    return _ios_major_seen
 
 
 async def _open_dvt_session(udid):
@@ -142,19 +176,19 @@ async def list_connected_devices():
     result = []
     for dev in devices:
         name = ""
-        ios_version = ""
+        os_version = ""
         udid = dev.serial
         try:
             lockdown = await _get_lockdown(serial=dev.serial)
             info = lockdown.short_info or {}
             name = info.get("DeviceName") or ""
-            ios_version = info.get("ProductVersion") or ""
+            os_version = info.get("ProductVersion") or ""
             udid = info.get("UniqueDeviceID") or dev.serial
             # Fallback: fresh query via get_value
-            if not name or not ios_version:
+            if not name or not os_version:
                 try:
                     name = name or await lockdown.get_value("DeviceName") or ""
-                    ios_version = ios_version or await lockdown.get_value("ProductVersion") or ""
+                    os_version = os_version or await lockdown.get_value("ProductVersion") or ""
                 except Exception:
                     pass
             if not name:
@@ -164,27 +198,14 @@ async def list_connected_devices():
                     pass
             if not name:
                 name = f"iPhone ({dev.serial[:8]}...)"
-            if not ios_version:
-                ios_version = "Unknown"
+            if not os_version:
+                os_version = "Unknown"
             await lockdown.close()
         except Exception:
             name = name or f"Device ({dev.serial[:8]}...)"
-            ios_version = ios_version or "Unknown"
-        result.append(DeviceInfo(udid=udid, name=name, ios_version=ios_version))
+            os_version = os_version or "Unknown"
+        result.append(DeviceInfo(udid=udid, name=name, os_version=os_version))
     return result
-
-
-def list_android_devices():
-    """Return Android devices visible through the optional ADB executable."""
-    adb = shutil.which("adb")
-    if not adb:
-        return []
-    try:
-        lines = subprocess.run([adb, "devices", "-l"], capture_output=True,
-                               text=True, timeout=8, check=False).stdout.splitlines()
-        return [line.split()[0] for line in lines[1:] if "\tdevice" in line]
-    except (OSError, subprocess.SubprocessError):
-        return []
 
 
 _tunneld_process = None
@@ -415,6 +436,203 @@ def run_tunneld_forever():
     TunneldRunner.create(TUNNELD_HOST, TUNNELD_PORT, protocol=TunnelProtocol.TCP)
 
 
+_progress_sink = None
+
+
+def set_progress_sink(sink):
+    """Register ``sink(message, level)`` so slow device steps can be narrated.
+
+    core.py has no window of its own, and a silent multi-minute image download
+    is indistinguishable from a freeze.
+    """
+    global _progress_sink
+    _progress_sink = sink
+
+
+def _progress_note(message, level=None):
+    if _progress_sink is None:
+        return
+    try:
+        _progress_sink(message, level)
+    except Exception:
+        pass
+
+
+_ddi_locks = None
+
+
+def _get_ddi_lock():
+    """Return the mount lock belonging to the *current* event loop.
+
+    A single module-level lock would be a hang waiting to happen: if the
+    persistent loop were ever closed and recreated, the old lock would stay
+    held by a loop that no longer runs, and every later mount would block
+    forever.  Keying it to the loop makes a stale lock impossible.
+    """
+    global _ddi_locks
+    loop = asyncio.get_running_loop()
+    if _ddi_locks is None:
+        import weakref
+        _ddi_locks = weakref.WeakKeyDictionary()
+    lock = _ddi_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _ddi_locks[loop] = lock
+    return lock
+
+
+# pymobiledevice3 fetches the developer image with a bare ``requests.get`` that
+# passes no timeout, so on a network that black-holes api.github.com the call
+# never returns.  The field log showed exactly that: "Mounting the developer
+# image..." at 22:07:41 and nothing after it -- every later click was refused by
+# a claim that could never be released, for 32 minutes and counting.
+#
+# The read timeout applies per chunk, so a slow-but-progressing 9 MB download is
+# still allowed to finish; only a stalled connection is cut off.
+_GITHUB_CONNECT_TIMEOUT = 10
+_GITHUB_READ_TIMEOUT = 30
+
+# Hard ceiling for the whole mount, including the upload to the device over USB.
+# Generous on purpose: it exists to catch a wedged device, not a slow network.
+_MOUNT_CEILING = 300
+
+
+class _TimeoutRequests:
+    """Proxy that gives every ``requests.get`` the timeout upstream forgot.
+
+    Only ``developer_disk_image.repo``'s own ``requests`` name is rebound, and
+    only for the duration of the mount, so no other HTTP call in the process
+    changes behaviour.
+    """
+
+    def __init__(self, module):
+        self._module = module
+        self._announced_download = False
+
+    def get(self, url, **kwargs):
+        self._narrate(url)
+        kwargs.setdefault("timeout", (_GITHUB_CONNECT_TIMEOUT, _GITHUB_READ_TIMEOUT))
+        return self._module.get(url, **kwargs)
+
+    def _narrate(self, url):
+        """Name the GitHub request that is about to block.
+
+        The field complaint was "why does setting location take so long" with no
+        answer available: one "Mounting..." line, then silence.  These two lines
+        say which of the three requests the wait is in, which also tells the
+        reader whether a proxy would help (all three go to github.com).
+        """
+        if "/git/trees/" in url:
+            _progress_note("Looking up the developer image for this iOS version "
+                           "on github.com...")
+        elif "/git/blobs/" in url and not self._announced_download:
+            self._announced_download = True
+            _progress_note("Downloading the developer image from github.com "
+                           "(about 10 MB)...")
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
+def _ddi_cache_dir():
+    """Where pymobiledevice3 keeps a downloaded image, or None if unknown.
+
+    Named in the failure advice because a user behind a blocked network can be
+    handed the file by whoever already downloaded it.
+    """
+    try:
+        from pymobiledevice3.common import get_home_folder
+        return str(get_home_folder())
+    except Exception:
+        return None
+
+
+async def ensure_developer_image(lockdown):
+    """Mount the Developer Disk Image when the device has none.
+
+    ``com.apple.dt.simulatelocation`` is a *developer* service: on iOS 16 and
+    below the device answers ``InvalidService`` until that image is mounted,
+    which is what made an iPad on 15.8 reject every location update.  Xcode is
+    not required -- pymobiledevice3 fetches the matching image (9.1 MB for
+    15.8) from GitHub.
+
+    That fetch is a synchronous ``requests.get`` inside an ``async def``, so it
+    blocks the shared event loop for its duration.  Serialising it behind one
+    lock is what keeps several rapid Set-Location clicks from mounting
+    concurrently over a single lockdown connection -- the field log showed
+    three "Mounting..." lines in the same second followed immediately by
+    BrokenPipeError and IncompleteReadError.
+
+    Upstream passes no timeout, so ``_TimeoutRequests`` supplies one: without it
+    a network that silently drops GitHub leaves this call blocked forever.
+
+    The mounted check is re-queried every time rather than cached, because a
+    reboot silently unmounts the image and a cached answer would then fail
+    with no way to recover.  The downloaded *file* is cached on disk by
+    pymobiledevice3, so GitHub is needed only once per iOS version.
+    """
+    from pymobiledevice3.exceptions import AlreadyMountedError
+    from pymobiledevice3.services.mobile_image_mounter import (
+        DeveloperDiskImageMounter, auto_mount)
+
+    async with _get_ddi_lock():
+        try:
+            mounter = DeveloperDiskImageMounter(lockdown=lockdown)
+            if await mounter.is_image_mounted("Developer"):
+                return
+        except Exception:
+            # Probing is best-effort; auto_mount below is authoritative.
+            pass
+
+        _progress_note("Mounting the developer image for this iOS version "
+                       "(about 10 MB, downloaded on first use)...")
+        import developer_disk_image.repo as ddi_repo
+        original_requests = ddi_repo.requests
+        ddi_repo.requests = _TimeoutRequests(original_requests)
+        try:
+            await asyncio.wait_for(auto_mount(lockdown), timeout=_MOUNT_CEILING)
+        except AlreadyMountedError:
+            return
+        except asyncio.TimeoutError as exc:
+            _progress_note(f"Developer image mount failed: the device stopped "
+                           f"answering and was given up on after {_MOUNT_CEILING} s",
+                           "error")
+            _progress_note(mount_advice())
+            raise ConnectionError(
+                f"Developer image mount timed out after {_MOUNT_CEILING} s") from exc
+        except Exception as exc:
+            # The image comes from GitHub, so this is the one device step that
+            # can fail for network reasons.  Re-raising unchanged keeps the
+            # exception chain intact while still leaving a searchable line in
+            # the log -- _describe_error only reports the innermost exception,
+            # which on its own says nothing about the mount.
+            _progress_note(f"Developer image mount failed: {type(exc).__name__}: {exc}",
+                           "error")
+            _progress_note(mount_advice())
+            raise
+        finally:
+            ddi_repo.requests = original_requests
+        _progress_note("Developer image mounted.", "success")
+
+
+def mount_advice():
+    """What to actually do about a failed image download.
+
+    "Check your network" is useless on a campus LAN that silently drops GitHub
+    packets, so the message names the cause, says it is a one-off, and gives the
+    directory a copy of the image can be placed in.
+    """
+    text = ("The image is fetched from github.com the first time and then kept on "
+            "this computer, so it needs a working connection to GitHub only once. "
+            "On a campus or corporate network, start a proxy/VPN on this computer "
+            "and retry; keep the iPhone unlocked and plugged in.")
+    where = _ddi_cache_dir()
+    if where:
+        text += f" A copy downloaded elsewhere can be placed under {where}."
+    return text
+
+
+
 async def set_location(latitude, longitude, serial=None):
     """Set simulated GPS location on connected iPhone.
 
@@ -448,6 +666,7 @@ async def set_location(latitude, longitude, serial=None):
             f"Location update failed after 3 attempts: {last_error}") from last_error
     else:
         lockdown = await _get_lockdown(serial=serial)
+        await ensure_developer_image(lockdown)
         from pymobiledevice3.services.simulate_location import DtSimulateLocation
         sim = DtSimulateLocation(lockdown)
         await sim.set(latitude, longitude)
@@ -459,7 +678,8 @@ async def clear_location(serial=None):
     major, udid = await _get_device_session_context(serial)
 
     if major >= 17:
-        ensure_tunneld()
+        if not ensure_tunneld():
+            raise ConnectionError(_tunneld_error or "tunneld is not ready on 127.0.0.1:49151")
         from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
         from pymobiledevice3.services.dvt.instruments.location_simulation import LocationSimulation
         # Rebuild the whole session on failure — a corrupted channel cannot
@@ -480,6 +700,7 @@ async def clear_location(serial=None):
             f"Clear failed after 3 attempts: {last_error}") from last_error
     else:
         lockdown = await _get_lockdown(serial=serial)
+        await ensure_developer_image(lockdown)
         from pymobiledevice3.services.simulate_location import DtSimulateLocation
         sim = DtSimulateLocation(lockdown)
         await sim.clear()
@@ -493,8 +714,7 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
     is used.  Otherwise, inter-point delays are calculated from haversine
     distance and *speed_kmh* (default 5 km/h ≈ walking pace).
     """
-    import math
-    from .gpx import parse_gpx
+    from .gpx import parse_gpx, haversine_m
 
     points = parse_gpx(filepath)
     if not points:
@@ -506,6 +726,9 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
         raise ValueError("GPX playback speed must be greater than 0 km/h")
 
     major, udid = await _get_device_session_context(serial)
+
+    if major >= 17 and not ensure_tunneld():
+        raise ConnectionError(_tunneld_error or "tunneld is not ready on 127.0.0.1:49151")
 
     if has_time:
         # GPX has timestamps — delegate to pymobiledevice3 (respects <time>)
@@ -528,6 +751,7 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
                 f"GPX playback failed after 3 attempts: {last_error}") from last_error
         else:
             lockdown = await _get_lockdown(serial=serial)
+            await ensure_developer_image(lockdown)
             from pymobiledevice3.services.simulate_location import DtSimulateLocation
             sim = DtSimulateLocation(lockdown)
             await sim.play_gpx_file(filepath)
@@ -535,15 +759,6 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
             return
 
     # No timestamps — calculate timing from distance and speed
-    def _haversine(lat1, lon1, lat2, lon2):
-        R = 6371000.0
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = (math.sin(dlat / 2) ** 2 +
-             math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
-             math.sin(dlon / 2) ** 2)
-        return R * 2 * math.asin(math.sqrt(a))
-
     speed_ms = speed_kmh * 1000.0 / 3600.0  # m/s
 
     if major >= 17:
@@ -558,7 +773,7 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
                         for i, (lat, lng, _ele, _t) in enumerate(points):
                             if i > 0:
                                 prev = points[i - 1]
-                                d = _haversine(prev[0], prev[1], lat, lng)
+                                d = haversine_m(prev[0], prev[1], lat, lng)
                                 delay = d / speed_ms if speed_ms > 0 else 0
                                 if delay > 0:
                                     await asyncio.sleep(delay)
@@ -572,12 +787,13 @@ async def play_gpx_file(filepath, serial=None, speed_kmh=5.0):
             f"GPX playback failed after 3 attempts: {last_error}") from last_error
     else:
         lockdown = await _get_lockdown(serial=serial)
+        await ensure_developer_image(lockdown)
         from pymobiledevice3.services.simulate_location import DtSimulateLocation
         sim = DtSimulateLocation(lockdown)
         for i, (lat, lng, _ele, _t) in enumerate(points):
             if i > 0:
                 prev = points[i - 1]
-                d = _haversine(prev[0], prev[1], lat, lng)
+                d = haversine_m(prev[0], prev[1], lat, lng)
                 delay = d / speed_ms if speed_ms > 0 else 0
                 if delay > 0:
                     await asyncio.sleep(delay)

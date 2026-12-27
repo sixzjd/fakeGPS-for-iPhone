@@ -1,7 +1,19 @@
 """GPX file parsing for trajectory playback."""
 
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+
+def haversine_m(lat1, lon1, lat2, lon2):
+    """Great-circle distance between two WGS-84 points, in metres."""
+    R = 6371000.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (math.sin(dlat / 2) ** 2 +
+         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
+         math.sin(dlon / 2) ** 2)
+    return R * 2 * math.asin(math.sqrt(a))
 
 
 def parse_gpx(filepath):
