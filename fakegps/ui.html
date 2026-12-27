@@ -1463,10 +1463,10 @@ input[readonly] {
   box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 20px rgba(0,230,118,0.08);
 }
 
-#coordsDisplay { cursor: text; }
-#coordsDisplay:focus-visible { outline: 1px solid #aaa; outline-offset: 3px; }
+#coordsDisplay { cursor: text; outline: none; -webkit-tap-highlight-color: transparent; }
+#coordsDisplay:focus-visible { text-decoration: underline dotted #888; text-underline-offset: 3px; }
 #coordinateInput { margin-top: 16px; width: 100%; font: 14px var(--font-mono); padding: 12px; }
-#coordinateInput:focus { outline: none; border-color: #aaa; box-shadow: none; }
+#coordinateInput:focus { outline: none; border-color: #555; box-shadow: none; }
 #coordinateInput[aria-invalid=true] { border-color: #ff8585; }
 #coordinateError { color: #ff9999; margin-top: 8px; font-size: 13px; }
 #coordinateError:empty { display: none; }
@@ -2767,6 +2767,7 @@ function updateDeviceList(devices) {
     row.onclick = async function() {
       closeDevices();
       deviceButton.focus();
+      if (d.selected) return;
       try {
         var error = await window.pywebview.api.select_device(d.platform, d.udid);
         if (error) { showToast(error, 'info'); return; }

@@ -144,6 +144,17 @@ class Controls(BrowserCase):
         self.js("gpxFinished('finished',true)")
         self.assertTrue(self.js("window.cleared"))
 
+    def test_selected_device_and_coordinate_focus(self):
+        self.js("""prefs.language='zh'; updateDeviceList([{platform:'ios',udid:'one',
+                    label:'测试 iPhone',selected:true}]);selectPoint(40,-70)""")
+        self.page.click("#deviceSelect")
+        self.page.click("#deviceList .choice")
+        self.assertEqual(self.page.inner_text("#deviceSelect"), "测试 iPhone")
+        self.page.dblclick("#coordsDisplay")
+        self.page.keyboard.press("Escape")
+        self.page.focus("#coordsDisplay")
+        self.assertEqual(self.js("getComputedStyle(byId('coordsDisplay')).outlineStyle"), "none")
+
     def test_embedded_pickers(self):
         self.assertEqual(self.page.locator("select,input[type=file]").count(), 0)
         self.js("""window.pywebview={api:{

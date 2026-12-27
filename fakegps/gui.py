@@ -258,7 +258,7 @@ class API:
         self._gpx_future = None
         self._gpx_cancel = None
         self._gpx_thread = None
-        self._scanning = False
+        self._scan_lock = threading.Lock()
         self._banner_logged = False
         self._op_lock = threading.Lock()
         self._active_op = None
@@ -361,34 +361,18 @@ class API:
     def _open_android_session(self):
         from . import android
 
-        if self._target:
-            if self._ios_serial():
-                return None
-            adb, name = self._selected_android()
-            return android.open_session(adb, name=name)
-        ios_present = None
-        try:
-            from pymobiledevice3.usbmux import list_devices as list_usbmux
-            from .core import run_async
-            ios_present = bool(run_async(list_usbmux()))
-        except Exception as exc:
-            # Windows without Apple's Mobile Device Service fails here, and an
-            # unknown iPhone must not be treated as a present one -- that would
-            # send an Android-only user down the iOS path and report an
-            # iOS-shaped error.
-            self._log(f"iPhone enumeration failed: {exc}", "warn")
-        if ios_present:
+        # A phone can be connected after the startup scan. Bind its identity
+        # before opening either transport, including for the first GPX point.
+        if self._target is None:
+            with self._scan_lock:
+                if self._target is None:
+                    self._scan_and_publish()
+        if self._target is None:
+            raise ConnectionError("No device connected. Connect a phone and refresh devices.")
+        if self._ios_serial():
             return None
-
-        adb, usable, note = self._scan_android()
-        if note:
-            self._log(note, "warn")
-        if not usable:
-            return None
-        device = usable[0]
-        name = device.model or f"{device.serial[:8]}..."
-        self._log(f"Target: {name} via adb (no iPhone connected)")
-        return android.open_session(adb, device.serial, name=name)
+        adb, name = self._selected_android()
+        return android.open_session(adb, self._target[1], name=name)
 
     def _is_android_session(self):
         from . import android
@@ -490,81 +474,82 @@ class API:
 
     def refresh_devices(self):
         """Scan for connected phones over both transports and update the UI."""
-        from . import android
-        from .core import DeviceInfo, list_connected_devices, run_async
-
-        if self._scanning:
-            # Each click used to spawn its own scan thread; a field log showed
-            # thirteen scans inside two seconds from one impatient user, each
-            # of which re-ran adb and the iPhone enumeration.
+        if not self._scan_lock.acquire(blocking=False):
             return
-        self._scanning = True
 
         def _worker():
             try:
-                if not self._banner_logged:
-                    self._banner_logged = True
-                    self._log(build_banner())
-                devices = []
-                try:
-                    devices = run_async(list_connected_devices())
-                except Exception as e:
-                    # A broken iPhone transport -- no Apple Mobile Device
-                    # Service on Windows, for instance -- must not also hide
-                    # Android phones, so report it and carry on.
-                    self._log(f"iPhone scan failed: {_describe_error(e)}", "warn")
-                adb, android_devices, note = self._scan_android()
-                infos = list(devices)
-                for d in android_devices:
-                    try:
-                        release, _api = android.os_version(adb.for_device(d.serial))
-                    except android.AndroidError:
-                        release = "Unknown"
-                    infos.append(DeviceInfo(udid=d.serial,
-                                            name=d.model or f"{d.serial[:8]}...",
-                                            os_version=release,
-                                            platform="android"))
-                with self._op_lock:
-                    self._devices = {(d.platform, d.udid) for d in infos}
-                    if self._target not in self._devices and not (
-                            self._active_op or self._active_sim or self._gpx_cancel):
-                        self._target = (infos[0].platform, infos[0].udid) if infos else None
-                    selected = self._target
-                if not infos:
-                    self._js("updateDeviceList([])")
-                    if note:
-                        self._log(note, "warn")
-                    self._log('No devices found. Check Apple Devices/ADB and USB trust.')
-                    return
-                for d in infos:
-                    # A device name is user-controlled and routinely contains an
-                    # apostrophe ("John's iPhone"), which used to inject a syntax
-                    # error here and abort the refresh before the list was sent.
-                    self._log(f"Device: {d.label} | UDID: {d.udid[:12]}...")
-                devs_json = json.dumps([{
-                    "udid": d.udid,
-                    "name": d.name,
-                    "platform": d.platform,
-                    "selected": (d.platform, d.udid) == selected,
-                    "label": d.label
-                } for d in infos])
-                self._js(f"updateDeviceList({devs_json})")
-                if note:
-                    self._log(note, "warn")
-                if android_devices:
-                    self._log(f"Found {len(android_devices)} Android device(s) via adb.",
-                              "success")
-                if devices:
-                    # "iPhone" is wrong for the iPad this same path serves.
-                    self._log(f"Found {len(devices)} iOS device(s).", "success")
+                self._scan_and_publish()
             except Exception as e:
                 err = _describe_error(e)
                 self._js(_js_call("setDeviceError", err))
                 self._log(f"Device scan error: {err}", "error")
             finally:
-                self._scanning = False
+                self._scan_lock.release()
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _scan_and_publish(self):
+        from . import android
+        from .core import DeviceInfo, list_connected_devices, run_async
+
+        if not self._banner_logged:
+            self._banner_logged = True
+            self._log(build_banner())
+        devices = []
+        try:
+            devices = run_async(list_connected_devices())
+        except Exception as e:
+            # A broken iPhone transport -- no Apple Mobile Device
+            # Service on Windows, for instance -- must not also hide
+            # Android phones, so report it and carry on.
+            self._log(f"iPhone scan failed: {_describe_error(e)}", "warn")
+        adb, android_devices, note = self._scan_android()
+        infos = list(devices)
+        for d in android_devices:
+            try:
+                release, _api = android.os_version(adb.for_device(d.serial))
+            except android.AndroidError:
+                release = "Unknown"
+            infos.append(DeviceInfo(udid=d.serial,
+                                    name=d.model or f"{d.serial[:8]}...",
+                                    os_version=release,
+                                    platform="android"))
+        with self._op_lock:
+            self._devices = {(d.platform, d.udid) for d in infos}
+            # A pending operation may bind its first target, but it must
+            # never silently switch an existing session to another phone.
+            busy = self._active_op or self._active_sim or self._gpx_cancel
+            if self._target is None or (self._target not in self._devices and not busy):
+                self._target = (infos[0].platform, infos[0].udid) if infos else None
+            selected = self._target
+        if not infos:
+            self._js("updateDeviceList([])")
+            if note:
+                self._log(note, "warn")
+            self._log('No devices found. Check Apple Devices/ADB and USB trust.')
+            return
+        for d in infos:
+            # A device name is user-controlled and routinely contains an
+            # apostrophe ("John's iPhone"), which used to inject a syntax
+            # error here and abort the refresh before the list was sent.
+            self._log(f"Device: {d.label} | UDID: {d.udid[:12]}...")
+        devs_json = json.dumps([{
+            "udid": d.udid,
+            "name": d.name,
+            "platform": d.platform,
+            "selected": (d.platform, d.udid) == selected,
+            "label": d.label
+        } for d in infos])
+        self._js(f"updateDeviceList({devs_json})")
+        if note:
+            self._log(note, "warn")
+        if android_devices:
+            self._log(f"Found {len(android_devices)} Android device(s) via adb.",
+                      "success")
+        if devices:
+            # "iPhone" is wrong for the iPad this same path serves.
+            self._log(f"Found {len(devices)} iOS device(s).", "success")
 
     # ── Location ──
 

@@ -77,6 +77,45 @@ class PickerTests(TestCase):
             self.assertIn("error", api.browse_gpx(str(root / "a.txt")))
             self.assertIn("error", api.browse_gpx(str(root / "missing")))
 
+    def test_phone_plugged_in_after_launch_is_bound_before_simulation(self):
+        from fakegps.core import DeviceInfo
+        import threading
+        for mode in ("set", "gpx"):
+            with self.subTest(mode=mode):
+                api = API()
+                api._js = Mock()
+                api._scan_android = lambda: (None, [], "")
+                phone = DeviceInfo(udid="one", name="Phone", os_version="27")
+                other = DeviceInfo(udid="two", name="Other", os_version="27")
+                with patch("fakegps.core.list_connected_devices", side_effect=[[], [phone], [phone], [other]]):
+                    api._scan_and_publish()
+                    self.assertIsNone(api._target)
+                    if mode == "set":
+                        self.assertTrue(api._claim("Set location"))
+                    else:
+                        api._gpx_cancel = threading.Event()
+                    self.assertIsNone(api._open_android_session())
+                    self.assertEqual(api._ios_serial(), "one")
+                    api._active_sim = {"ios_major": 27}
+                    api._release()
+                    api._js.reset_mock()
+                    api._scan_and_publish()
+                    self.assertTrue(any('"selected": true' in c.args[0] for c in api._js.call_args_list))
+                    self.assertEqual(api.select_device("ios", "one"), "")
+                    api._scan_and_publish()
+                    self.assertTrue(api.select_device("ios", "two"))
+                    self.assertEqual(api._ios_serial(), "one")
+
+    def test_selected_android_opens_session_with_serial(self):
+        from fakegps import android
+        api = API()
+        api._target = ("android", "chosen")
+        api._scan_android = lambda: (android.Adb("adb"), [Mock(serial="chosen", model="Pixel")], "")
+        with patch.object(android, "os_version", return_value=("14", 34)) as version:
+            session = api._open_android_session()
+            self.assertEqual(version.call_args.args[0].serial, "chosen")
+            self.assertEqual(session.api, 34)
+
     def test_device_selection_is_bound(self):
         api = API()
         api._devices = {("android", "second"), ("ios", "phone")}
