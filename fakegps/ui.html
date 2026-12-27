@@ -1463,31 +1463,15 @@ input[readonly] {
   box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 20px rgba(0,230,118,0.08);
 }
 
-/* ── Coordinate format toggle ── */
-.coords-format {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.coords-format.visible { display: flex; }
-.coords-format label {
-  cursor: pointer;
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid rgba(255,255,255,0.08);
-  transition: all 0.2s;
-  font-family: var(--font-mono);
-}
-.coords-format label:hover { border-color: rgba(255,255,255,0.2); }
-.coords-format label.selected {
-  background: var(--cyan-dim);
-  border-color: rgba(255,255,255,0.3);
-  color: var(--cyan);
-}
+#coordsDisplay { cursor: text; }
+#coordsDisplay:focus-visible { outline: 1px solid #aaa; outline-offset: 3px; }
+#coordinateInput { margin-top: 16px; width: 100%; font: 14px var(--font-mono); padding: 12px; }
+#coordinateInput:focus { outline: none; border-color: #aaa; box-shadow: none; }
+#coordinateInput[aria-invalid=true] { border-color: #ff8585; }
+#coordinateError { color: #ff9999; margin-top: 8px; font-size: 13px; }
+#coordinateError:empty { display: none; }
+#coordinateExample { font: 12px var(--font-mono); color: #aaa; margin-top: 10px; }
+.speed-control { display: flex; gap: 8px; align-items: center; white-space: nowrap; color: #ccc; }
 
 /* ── Drag-to-search hint ── */
 .map-hint-overlay {
@@ -1591,14 +1575,9 @@ html[data-platform="darwin"] .location-badge { top: 80px; }
 
     <!-- Info Bar -->
     <div class="map-info animate-in" style="animation-delay: 0.2s">
-      <div class="coords-display" id="coordsDisplay">Click map to select</div>
+      <div class="coords-display" id="coordsDisplay" role="button" tabindex="0" aria-haspopup="dialog">Click map to select</div>
       <div class="coords-hint" id="coordsHint">Tap anywhere on the map to pick a location</div>
 
-      <div class="coords-format" id="coordsFormat">
-        <span>Format:</span>
-        <label data-fmt="decimal" onclick="savePref('format','decimal')">Decimal</label>
-        <label class="selected" data-fmt="dms" onclick="savePref('format','dms')">DMS</label>
-      </div>
       <div class="action-row" id="actionBtns" style="display:none">
         <button class="btn btn-primary" onclick="applyLocation()">Set Location</button>
         <button class="btn btn-ghost" onclick="copyCoords()">Copy</button>
@@ -1701,6 +1680,21 @@ html[data-platform="darwin"] .location-badge { top: 80px; }
 </div>
 
 <div id="deviceList" role="listbox" aria-label="Connected devices" hidden></div>
+
+<dialog id="coordinateDialog" aria-labelledby="coordinateTitle">
+  <form id="coordinateForm" novalidate>
+    <h2 id="coordinateTitle"></h2>
+    <p id="coordinateHelp"></p>
+    <input id="coordinateInput" type="text" maxlength="128" autocomplete="off" spellcheck="false" autofocus
+           aria-labelledby="coordinateTitle" aria-describedby="coordinateHelp coordinateExample coordinateError">
+    <p id="coordinateError" role="alert"></p>
+    <p id="coordinateExample">39.9073, 116.391215　/　39°54′26″N 116°23′28″E</p>
+    <div class="dialog-actions">
+      <button class="subtle" id="coordinateCancel" type="button" onclick="byId('coordinateDialog').close()"></button>
+      <button class="btn btn-primary" id="coordinateConfirm" type="submit"></button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <header class="settings-head">
@@ -1805,9 +1799,6 @@ function decimalToDMS(lat, lng) {
 
 function setCoordFormat(fmt) {
   _coordFormat = fmt;
-  document.querySelectorAll('#coordsFormat label').forEach(function(el) {
-    el.classList.toggle('selected', el.dataset.fmt === fmt);
-  });
   updateCoordsDisplay();
 }
 
@@ -1829,7 +1820,6 @@ function showLocationActive(lat, lng, follow=true) {
   badgeCoords.textContent = lat + ', ' + lng;
   var mapInfo = document.querySelector('.map-info');
   if (mapInfo) mapInfo.classList.add('active');
-  document.getElementById('coordsFormat').classList.add('visible');
   // Tiles are GCJ-02: display the active point at its converted position so
   // applying the spoof never yanks the view sideways by the coord offset.
   var gcj = displayPoint(lat, lng, follow || usingGcj02);
@@ -1851,7 +1841,6 @@ function hideLocationActive() {
   document.getElementById('locationBadge').classList.remove('visible');
   var mapInfo = document.querySelector('.map-info');
   if (mapInfo) mapInfo.classList.remove('active');
-  document.getElementById('coordsFormat').classList.remove('visible');
 }
 
 // ── Map Init ──
@@ -1965,7 +1954,6 @@ function selectPoint(lat, lng) {
   updateCoordsDisplay();
   document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
   document.getElementById('actionBtns').style.display = 'flex';
-  document.getElementById('coordsFormat').classList.add('visible');
   // Notify Python
   var title = 'SELECT:' + selectedLat + ',' + selectedLng;
   if (document.title !== title) document.title = title;
@@ -2021,27 +2009,94 @@ function restoreLocation() {
 }
 
 // ── Search ──
+// Coordinate entry always uses WGS-84, independent of the selected display format.
+function parseCoordinates(raw) {
+  let text = raw.trim().toUpperCase().replace(/[，、]/g, ',').replace(/−/g, '-')
+    .replace(/北纬/g,'N').replace(/南纬/g,'S').replace(/东经/g,'E').replace(/西经/g,'W')
+    .replace(/度/g,'°').replace(/[分′’]/g,"'").replace(/[秒″”]/g,'"');
+  if (/^[NSEW]/.test(text)) text = text.replace(/([^,\s])\s*([NSEW])/,'$1,$2');
+  const invalid = tr('Enter two coordinates in decimal degrees or DMS', '请输入一组十进制度或度分秒坐标');
+  const part = /([NSEW])?\s*([+-]?)(\d+(?:\.\d+)?|\.\d+)(?:\s*°(?:\s*(\d+)\s*'\s*(\d+(?:\.\d+)?)\s*")?)?(?:\s*([NSEW]))?/y;
+  const values = [];
+  let index = 0;
+  for (let i=0; i<2; i++) {
+    part.lastIndex = index;
+    const m = part.exec(text);
+    if (!m || (m[1] && m[6])) return {error:invalid};
+    const [,prefix,sign,degrees,minutes,seconds,suffix] = m;
+    const dir = prefix || suffix;
+    if (dir && sign) return {error:tr('Use either a sign or a compass direction', '正负号和方位字母请只用一种')};
+    if (minutes && degrees.includes('.')) return {error:invalid};
+    if (+minutes >= 60 || +seconds >= 60)
+      return {error:tr('Minutes and seconds must be less than 60', '分和秒都必须小于 60')};
+    const axis = dir ? ('NS'.includes(dir) ? 0 : 1) : i;
+    if (values[axis] !== undefined) return {error:tr('Enter one latitude and one longitude','请分别输入纬度和经度')};
+    const value = +degrees + Number(minutes || 0)/60 + Number(seconds || 0)/3600;
+    if (axis === 0 && value > 90) return {error:tr('Latitude must be between −90° and 90°', '纬度应在 −90° 到 90° 之间')};
+    if (axis === 1 && value > 180) return {error:tr('Longitude must be between −180° and 180°', '经度应在 −180° 到 180° 之间')};
+    values[axis] = (sign==='-' || dir==='S' || dir==='W') ? -value : value;
+    index = part.lastIndex;
+    if (i===0) {
+      const sep = text.slice(index).match(/^(?:\s*,\s*|\s+)/);
+      if (sep) index += sep[0].length;
+      else return {error:invalid};
+    }
+  }
+  return index === text.length ? {values} : {error:invalid};
+}
+
+function previewCoordinates(lat,lng) {
+  selectedLat = lat; selectedLng = lng;
+  const dest = displayPoint(lat,lng,true);
+  map.setView(dest,15,{animate:false});
+  if (marker) map.removeLayer(marker);
+  marker = L.marker(dest,{icon:markerIcon}).addTo(map);
+  updateCoordsDisplay();
+  byId('coordsHint').textContent = translate('Click "Set Location" to apply');
+  byId('actionBtns').style.display = 'flex';
+  document.title = 'SELECT:' + lat + ',' + lng;
+  hideDropdown();
+}
+
+function coordinateError(message) {
+  byId('coordinateError').textContent = message;
+  byId('coordinateInput').setAttribute('aria-invalid', String(!!message));
+}
+function editCoordinates() {
+  const input = byId('coordinateInput');
+  byId('coordinateTitle').textContent = tr('Enter coordinates','输入坐标');
+  byId('coordinateHelp').textContent = tr('Latitude first, then longitude. Decimal degrees or DMS','先纬度，后经度，支持十进制度和度分秒');
+  byId('coordinateCancel').textContent = tr('Cancel','取消');
+  byId('coordinateConfirm').textContent = tr('Select on map','在地图上选点');
+  input.value = selectedLat === null ? '' : byId('coordsDisplay').textContent;
+  input.defaultValue = input.value;
+  coordinateError('');
+  byId('coordinateDialog').showModal();
+  input.select();
+}
+byId('coordsDisplay').ondblclick = editCoordinates;
+byId('coordsDisplay').onkeydown = e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); editCoordinates(); }
+};
+byId('coordinateInput').oninput = () => coordinateError('');
+byId('coordinateForm').onsubmit = e => {
+  e.preventDefault();
+  const input = byId('coordinateInput');
+  const result = parseCoordinates(input.value);
+  if (result.error) { coordinateError(result.error); input.focus(); return; }
+  byId('coordinateDialog').close();
+  // An unchanged, rounded DMS display must not reduce the original precision.
+  if (input.value !== input.defaultValue) previewCoordinates(...result.values);
+};
+
 function doSearch() {
   var epoch = ++searchEpoch;
   var val = document.getElementById('searchInput').value.trim();
   if (!val) { hideDropdown(); return; }
-  // Direct coordinate input
-  var coordMatch = val.match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/)
-    || val.match(/^(\d+\.\d+)[,\s]+(\d+\.\d+)$/);
-  if (coordMatch) {
-    var lat = parseFloat(coordMatch[1]), lng = parseFloat(coordMatch[2]);
-    var dest = displayPoint(lat, lng, true);
-    map.setView(dest, 15);
-    if (marker) map.removeLayer(marker);
-    marker = L.marker(dest, {icon: markerIcon}).addTo(map);
-    selectedLat = lat; selectedLng = lng;
-    updateCoordsDisplay();
-    document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
-    document.getElementById('actionBtns').style.display = 'flex';
-    document.getElementById('coordsFormat').classList.add('visible');
-    document.title = 'SELECT:' + selectedLat + ',' + selectedLng;
-    hideDropdown();
-    return;
+  const parsed = parseCoordinates(val);
+  if (parsed.values) { previewCoordinates(...parsed.values); return; }
+  if (/^[+−.\d-][\d.,，、\s°′″'"+−-]+$/u.test(val) && /[,，、°]/.test(val)) {
+    hideDropdown(); showToast(parsed.error,'error'); return;
   }
   // These common Chinese names refer to overseas landmarks. Search them
   // globally first because AMap may return an unrelated domestic POI with
@@ -2129,7 +2184,6 @@ function showDropdown(results) {
       updateCoordsDisplay();
       document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
       document.getElementById('actionBtns').style.display = 'flex';
-      document.getElementById('coordsFormat').classList.add('visible');
       document.title = 'SELECT:' + selectedLat + ',' + selectedLng;
       hideDropdown();
       document.getElementById('searchInput').value = r.name;
@@ -2390,10 +2444,11 @@ var labels={
 };
 function translate(text) { return zh() && Object.prototype.hasOwnProperty.call(labels,text) ? labels[text] : text; }
 function applyLanguage() {
+  byId('coordsDisplay').title = tr('Double-click to edit coordinates','双击输入坐标');
   document.documentElement.lang=tr('en','zh-CN');
   var reverse=Object.fromEntries(Object.entries(labels).map(([en,cn])=>[cn,en]));
   function localized(s) { return translate(Object.prototype.hasOwnProperty.call(reverse,s)?reverse[s]:s); }
-  document.querySelectorAll('.section-label,.app button:not(.place-btn),#coordsFormat label,#coordsFormat span,#coordsDisplay,#coordsHint,#statusText,#settingsTitle,#mapsPanel strong,#mapsPanel button,.key-status,#trackPicker h2,#trackPicker p,#fileEntries:empty,#trackPicker button:not(.choice),#confirmDialog button,#retryUpdate').forEach(el=>{
+  document.querySelectorAll('.section-label,.app button:not(.place-btn),#coordsDisplay,#coordsHint,#statusText,#settingsTitle,#mapsPanel strong,#mapsPanel button,.key-status,#trackPicker h2,#trackPicker p,#fileEntries:empty,#trackPicker button:not(.choice),#confirmDialog button,#retryUpdate').forEach(el=>{
     el.childNodes.forEach(n=>{ if(n.nodeType===3 && n.textContent.trim()) n.textContent=n.textContent.replace(n.textContent.trim(),localized(n.textContent.trim())); });
   });
   document.querySelectorAll('input[placeholder],button[title],button[aria-label]').forEach(el=>{
@@ -2492,39 +2547,41 @@ function renderSettings() {
     choice('language',tr('Language','界面语言'),{system:tr('System','跟随系统'),zh:'简体中文',en:'English'});
     toggle('autoUpdate',tr('Check for updates at startup','启动时检查更新'));
     toggle('restoreOnExit',tr('Restore iPhone GPS on exit','退出时恢复 iPhone 定位'),
-      tr('Closing a connection can also end simulation.','即使关闭此选项，断开连接也可能结束模拟。'));
-    toggle('rememberMap',tr('Remember map view','记住地图位置和缩放级别'),tr('Stored on this computer only.','仅保存在本机。'));
+      tr('Closing a connection can also end simulation','即使关闭此选项，断开连接也可能结束模拟'));
+    toggle('rememberMap',tr('Remember map view','记住地图位置和缩放级别'),tr('Stored on this computer only','仅保存在本机'));
     updatesRow();
   } else if (currentPanel==='maps') {
     choice('source',tr('Map source','地图来源'),{auto:tr('Auto','自动'),amap:tr('AMap','高德'),global:tr('Global','全球')},
-           tr('Auto uses AMap for mainland detail.','自动模式在大陆地区放大后优先使用高德。'));
+           tr('Auto uses AMap for mainland detail','自动模式在大陆地区放大后优先使用高德'));
     choice('format',tr('Coordinates','坐标格式'),{decimal:tr('Decimal','十进制度'),dms:tr('DMS','度分秒')});
     choice('city',tr('Starting city','初始城市'),{beijing:tr('Beijing','北京'),shanghai:tr('Shanghai','上海'),guangzhou:tr('Guangzhou','广州')},
-           tr('Used when no saved view exists.','未保存地图视野时使用。仅移动地图，不改变手机定位。'));
+           tr('Default map view on launch','默认打开地图显示'));
   } else if (currentPanel==='gpx') {
     var input=document.createElement('input');
     input.type='text';input.inputMode='decimal';input.value=prefs.fallbackSpeed;input.id='fallbackSpeed';
-    input.setAttribute('aria-label',tr('Fallback speed (km/h)','备用播放速度'));
+    input.setAttribute('aria-label',tr('Fallback speed (km/h)','备用播放速度（km/h）'));
     input.onchange=function(){
       var v=Number(input.value);
-      if (!(v>0&&v<=1000)) { input.value=prefs.fallbackSpeed;message(tr('Use a positive speed up to 1000 km/h.','请输入大于 0 且不超过 1000 的速度。')); return; }
+      if (!(v>0&&v<=1000)) { input.value=prefs.fallbackSpeed;message(tr('Use a positive speed up to 1000 km/h','请输入大于 0 且不超过 1000 的速度')); return; }
       savePref('fallbackSpeed',v);
     };
     input.onkeydown=e=>{if(e.key==='Enter')input.blur();};
-    row(tr('Fallback speed (km/h)','备用播放速度'),input,
-        tr('Timestamps take priority, then recorded speed. Only untimed sections without usable speed use this value. Applies on next play.',
+    var speed=document.createElement('div');speed.className='speed-control';
+    speed.append(input,'km/h');
+    row(tr('Fallback speed','备用播放速度'),speed,
+        tr('Used when GPX timing and speed are unavailable',
            'GPX速度不可用时，以此速度播放'));
     choice('endpoint',tr('After playback','播放结束后'),{hold:tr('Hold last point','保持终点'),restore:tr('Restore GPS','恢复定位')});
     toggle('follow',tr('Follow playback on the map','地图跟随 GPX 播放'));
   } else if (currentPanel==='data') {
     row(tr('Local cache','本地缓存'),makeButton(tr('Clear all…','清除所有缓存…'),()=>confirmChange('all'),'subtle danger-text'),
-        tr('Includes the saved AMap key.','包括已保存的高德 API Key。'));
+        tr('Includes the saved AMap key','包括已保存的高德 API Key'));
     var controls=document.createElement('div'); controls.className='file-nav'; controls.style.marginTop='0';
     for (let [id,label] of [['map',tr('Map','地图')],['search',tr('Search','搜索')],['logs',tr('Logs','日志')],['key',tr('API key','密钥')]]) {
       controls.append(makeButton(label,()=>confirmChange(id)));
     }
     row(tr('Clear by type','分类清理'),controls);
-    row(tr('Diagnostics','诊断报告'),makeButton(tr('Export','导出'),exportReport),tr('Excludes keys, device IDs and locations.','不含密钥、设备标识或坐标。'));
+    row(tr('Diagnostics','诊断报告'),makeButton(tr('Export','导出'),exportReport),tr('Excludes keys, device IDs and locations','不含密钥、设备标识或坐标'));
     if ('__PLATFORM__'==='darwin') row(tr('iPhone connection service','iPhone 连接服务'),makeButton(tr('Restart…','重启…'),()=>confirmChange('restart')));
     row(tr('Preferences','偏好设置'),makeButton(tr('Restore defaults…','恢复默认值…'),()=>confirmChange('reset')));
   } else {

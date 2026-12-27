@@ -108,11 +108,13 @@ python run_gui.py
 
 ## 设置
 
+双击地图左下角的坐标可输入 WGS-84 坐标，支持十进制度和度分秒。先输入纬度，再输入经度。确认后仅选点，点击「设置定位」后才会应用到设备。
+
 点击右上角齿轮，或在 Mac 上按 Command + 逗号。界面采用深色主题，可选跟随系统语言、简体中文或 English。
 
 - **通用**：启动时检查正式版本、退出时尝试恢复 iPhone 定位、记住地图位置和缩放级别。
 - **地图与搜索**：选择自动、高德或全球底图，设置坐标格式、初始城市和高德密钥。自动模式在全球视野使用全球地图，放大后根据当前位置切换。
-- **GPX 播放**：设置备用速度、播放结束动作和地图跟随。使用应用内文件浏览器选择轨迹，也可以输入完整路径。
+- **GPX 播放**：设置备用播放速度（km/h）、播放结束动作和地图跟随。使用应用内文件浏览器选择轨迹，也可以输入完整路径。
 - **数据与维护**：清理前会显示确认框。清除所有缓存会移除保存的高德密钥、地图缓存、已保存视野、当前搜索、GPX 路径及应用日志。保留偏好设置、GPX 原文件和手机配对。恢复默认设置会保留密钥。
 - **关于**：查看版本、发布说明及项目链接。
 
@@ -201,6 +203,7 @@ FakeGPS is a cross-platform utility for setting a temporary virtual GPS location
 ### Highlights
 
 - Set a location by clicking the map, searching a place, or entering coordinates
+- Double-click the coordinates at the bottom left to enter WGS-84 latitude and longitude in decimal degrees or DMS. Preview the point, then click **Set Location** to apply it.
 - Play GPX tracks, routes and waypoints using timestamps first, then recorded speed. Set a fallback speed (default 5 km/h) and choose whether to hold the endpoint or restore GPS.
 - Convert between AMap GCJ-02 coordinates and GPS WGS-84 automatically
 - Restore the iPhone's real location at any time

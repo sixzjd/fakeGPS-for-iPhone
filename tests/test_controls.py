@@ -25,8 +25,49 @@ class Controls(BrowserCase):
     def test_default_coordinates(self):
         self.js("window.pywebview={api:{save_preference:async()=>true}};selectPoint(40.5, -73.999999)")
         self.assertEqual(self.page.inner_text("#coordsDisplay"), """40°30'0.0"N 74°00'0.0"W""")
-        self.page.click('[data-fmt="decimal"]')
+        self.assertEqual(self.page.locator("#coordsFormat").count(), 0)
+        self.js("prefs.language='zh';openSettings('maps')")
+        self.page.get_by_text("十进制度", exact=True).click()
         self.assertEqual(self.page.inner_text("#coordsDisplay"), "40.5, -73.999999")
+        self.assertIn("默认打开地图显示", self.page.inner_text("#mapOptions"))
+        self.js("openSettings('gpx')")
+        self.assertIn("km/h", self.page.inner_text(".speed-control"))
+        for panel in ["general", "maps", "gpx", "data", "about"]:
+            self.js("p=>openSettings(p)", panel)
+            for note in self.page.locator(".setting small").all_text_contents():
+                self.assertFalse(note.endswith(("。", ".")))
+
+    def test_coordinate_parser(self):
+        for text, expected in [
+            ("39.91，116.39", [39.91, 116.39]),
+            ("-90 +180", [-90, 180]),
+            ("40°30′00″S 73°15′00″W", [-40.5, -73.25]),
+            ("东经116度30分0秒 北纬39度15分0秒", [39.25, 116.5]),
+            ("N39.5 E116.5", [39.5, 116.5]),
+            ("0,0", [0, 0]),
+        ]:
+            self.assertEqual(self.js("t=>parseCoordinates(t)", text), {"values": expected}, text)
+        for text in ["", "1", "1,,2", "1,2,3", "91,0", "0,-181", "1,2x", "1N,2S",
+                     "-1S,2E", "1°60′0″N 2°0′0″E", "90°0′1″N 180°0′0″E", "1°1′60″N,0"]:
+            self.assertIn("error", self.js("t=>parseCoordinates(t)", text), text)
+
+    def test_double_click_coordinates(self):
+        self.js("prefs.language='zh';selectPoint(40, -70);window.writes=0;window.pywebview={api:{set_location(){writes++}}}")
+        self.page.dblclick("#coordsDisplay")
+        self.page.fill("#coordinateInput", "95.9073, 116.391215")
+        self.page.keyboard.press("Enter")
+        self.assertIn("纬度", self.page.inner_text("#coordinateError"))
+        self.assertEqual(self.js("[selectedLat, selectedLng]"), [40, -70])
+        self.page.fill("#coordinateInput", "39.9073, 116.391215")
+        self.page.click("#coordinateConfirm")
+        self.assertEqual(self.js("[selectedLat, selectedLng, writes]"), [39.9073, 116.391215, 0])
+        self.page.dblclick("#coordsDisplay")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.js("[selectedLat, selectedLng]"), [39.9073, 116.391215])
+        self.page.dblclick("#coordsDisplay")
+        self.page.fill("#coordinateInput", "12°30′00″S 23°30′00″E")
+        self.page.keyboard.press("Enter")
+        self.assertEqual(self.js("[selectedLat, selectedLng, writes]"), [-12.5, 23.5, 0])
 
     def test_settings_initial_focus(self):
         self.page.click("#settingsBtn")
