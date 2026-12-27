@@ -18,6 +18,7 @@ def check_version(expected=None):
     version_tuple = tuple(map(int, __version__.split("."))) + (0,)
     checks = {
         "README.md": [f"# FakeGPS v{__version__} - "],
+        "README_EN.md": [f"# FakeGPS v{__version__} - "],
         "packaging/FakeGPS.iss": [f'#define AppVersion "{__version__}"'],
         "packaging/windows_version_info.txt": [
             f"filevers={version_tuple},",
@@ -29,9 +30,9 @@ def check_version(expected=None):
     for name, markers in checks.items():
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         for marker in markers:
-            if name == "README.md":
+            if name in ("README.md", "README_EN.md"):
                 matches = sum(line.startswith(marker) for line in lines)
-                valid = matches == 2
+                valid = matches == 1
             else:
                 valid = sum(line.strip() == marker for line in lines) == 1
             if not valid:

@@ -1,10 +1,10 @@
 # FakeGPS v6.2.5 - iPhone 虚拟定位工具 | iOS GPS 模拟器
 
-[中文](#中文) · [English](#english)
+**中文** · [English](README_EN.md)
 
-## 中文
+跨平台（macOS + Windows）iPhone 虚拟 GPS 定位工具。通过 USB 为 iPhone 设置虚拟定位，无需越狱和 Xcode。
 
-跨平台（macOS + Windows）iPhone 虚拟 GPS 定位工具。免越狱、无需 Xcode，通过 USB 为 iPhone 设置虚拟定位。
+想测试签到打卡或朋友圈的位置功能？可以用 FakeGPS 模拟不同地点，具体 App 是否接受模拟位置取决于其自身规则。
 
 ![macOS](https://img.shields.io/badge/macOS-FakeGPS.app-blue?logo=apple) ![Windows](https://img.shields.io/badge/Windows-FakeGPS.exe-blue?logo=windows) ![License](https://img.shields.io/badge/license-MIT-green)
 > **关键词**：iPhone 虚拟定位、iOS GPS 模拟器、免越狱改定位、fakegps、虚拟定位工具、macOS 虚拟定位、Windows 虚拟定位、GPX 轨迹模拟
@@ -12,14 +12,14 @@
 ## 功能特性
 
 - **虚拟定位**：将 iPhone 定位修改到世界上任意位置
-- **简约 GUI**：基于 pywebview 的黑白地图界面，高德瓦片 + Leaflet 渲染
+- **简约 GUI**：基于 pywebview 的地图界面，高德瓦片 + Leaflet 渲染
 - **地点搜索**：高德 API 关键词搜索，下拉框选结果
-- **GPX 轨迹**：支持轨迹、路线和航点。优先使用相邻点的时间差，时间缺失或倒序时使用轨迹点记录的速度（米/秒）。两者都不可用时才按备用速度估算，默认 5 km/h。播放完成后默认保持终点，也可选择自动恢复定位。
-- **坐标转换**：自动 GCJ-02（高德）→ WGS-84（GPS）偏移
-- **检查更新**：启动时自动检查 GitHub Releases。可在「设置 → 通用」关闭启动检查或手动检查。仅提示更高的正式版本，查看说明后可前往对应发布页下载，不会自动安装。
-- **一键恢复**：停止模拟定位。请保持 USB 连接，等停止命令发送后再拔线。地图可能暂时显示上次位置，收到新定位后才会更新。
-- **安卓支持**：Android 12+ 同样免安装，通过 adb 的 test provider 注入（手机上不装任何 App）
+- **GPX 轨迹**：支持轨迹、路线和航点。播放时优先使用相邻轨迹点的时间差，其次使用记录的速度，两者都不可用时才使用备用播放速度（默认 5 km/h）。
+- **坐标转换**：自动采用 GCJ-02（高德）→ WGS-84（GPS）偏移
+- **检查更新**：启动时自动检查 GitHub Releases。可在「设置 → 通用」关闭启动检查或手动检查。
+- **一键恢复**：停止模拟定位。建议保持 USB 连接，等停止命令发送后再拔掉数据线。
 - **跨平台**：macOS（WebKit）+ Windows（Edge WebView2）
+- **安卓支持(Beta)**：Android 12+ 同样免安装，通过 adb 的 test provider 注入（手机上不装任何 App）
 
 ## 下载安装
 
@@ -52,28 +52,23 @@ python run_gui.py
 ## 环境要求
 
 ### iPhone 设置
-- 用**数据线**连接（不能只充电的线）
-- iPhone 上点**"信任此电脑"**并输入密码
+- 用**数据线**连接（部分线只支持充电）
+- iPhone 上点击**信任此电脑**并输入密码
 - iOS 16+ 需开启**开发者模式**（设置 → 隐私与安全性 → 开发者模式）
 - iOS 17+ 首次设置位置时系统会请求一次管理员权限，用于 tunneld 隧道服务；**iOS 16 及以下不需要管理员权限**
-- iOS 15/16 首次注入前会自动从 github.com 下载对应版本的开发者镜像（约 10 MB）并缓存在电脑上，
-  之后不再需要联网；校园网等屏蔽 GitHub 的网络只有第一次需要挂代理
+- iOS 15/16 首次注入前会自动从 github.com 下载对应版本的开发者镜像（约 10 MB）
 
-### 安卓 / 澎湃OS 设置
-- **Android 12 及以上**。更低版本系统没有 `cmd location providers` 接口，需要在手机上安装一个 mock 应用，FakeGPS 不提供
+### 安卓 / 澎湃OS 设置 (Beta)
+- **Android 12 及以上**。更低版本系统没有 `cmd location providers` 接口，需要自行安装 mock 应用。
 - 开发者选项 → 打开 **USB 调试**，插入电脑后在手机上点 **"允许 USB 调试"**
 - 手机上**不需要安装任何 App**
-- **不需要另外安装 adb**：安装包已内置 adb。若你本机已有 `FAKEGPS_ADB` 指向的 adb，会优先使用它；
-  找不到 adb 时日志会直接说明缺 adb，而不是显示"未检测到设备"
+- **不需要另外安装 adb**：安装包已内置 adb。
 - 小米（MIUI / 澎湃OS）额外需要开发者选项里的 **USB 调试（安全设置）**
-  （需要登录小米账号并插入 SIM 卡）。**USB 安装** 不用开：FakeGPS 不在手机上装任何东西，
-  缺这项时日志里的 Permission Denial 会直接点名这个开关
-- 注入的位置会被系统标记为 mock 位置，Android 12+ 会显示系统通知；打卡、银行、游戏类
-  App 普遍能识别并可能拒绝
+- Android 会为通过测试提供程序注入的位置添加模拟标记，App 可以检查这一标记。
 
 ## 使用方式
 
-> **配置高德 API Key（仅高德地点搜索需要）**
+> （可选）**配置高德 API Key（仅地点搜索需要）**
 >
 > 1. 打开 [高德开放平台控制台](https://console.amap.com/dev/key/app) 并注册/登录。
 > 2. 创建应用，添加 **Web 服务** Key，复制 Key。
@@ -94,17 +89,18 @@ python run_gui.py
 
 ## 内置地点
 
-| 名称 | 坐标 (WGS-84) | 说明 |
-|------|---------------|------|
-| tiananmen | 39.9073, 116.391215 | 天安门 |
-| guomao | 39.90775, 116.455672 | 国贸CBD |
-| wangjing | 39.99271, 116.47673 | 望京SOHO |
-| shanghai | 31.240807, 121.485998 | 上海外滩 |
-| shenzhen | 22.54600, 114.05790 | 深圳市民中心 |
-| paris | 48.8584, 2.2945 | 巴黎埃菲尔铁塔 |
-| newyork | 40.7580, -73.9855 | 纽约时代广场 |
-| tokyo | 35.6586, 139.7454 | 东京塔 |
-| london | 51.5074, -0.1278 | 伦敦大本钟 |
+| 地点 | 纬度 (WGS-84) | 经度 (WGS-84) |
+| --- | ---: | ---: |
+| 天安门 | 39.9073 | 116.391215 |
+| 国贸CBD | 39.90775 | 116.455672 |
+| 鸟巢 | 39.991497 | 116.390159 |
+| 上海外滩 | 31.240807 | 121.485998 |
+| 广州塔 | 23.109 | 113.319111 |
+| 巴黎埃菲尔铁塔 | 48.8584 | 2.2945 |
+| 纽约时代广场 | 40.7580 | -73.9855 |
+| 东京塔 | 35.6586 | 139.7454 |
+| 伦敦大本钟 | 51.5007 | -0.1246 |
+| 罗马斗兽场 | 41.8902 | 12.4922 |
 
 ## 设置
 
@@ -177,13 +173,17 @@ Android 12 及以上可以直接用，手机上不装任何 App——通过 adb 
 HarmonyOS 2/3/4 走的是安卓那套接口，理论上同样可用。**HarmonyOS NEXT（5/6）不支持**：华为已在该系统版本中移除"选择模拟位置信息应用"，且模拟位置权限只开放给系统应用，这是厂商在产品层面关掉的，软件绕不过去。
 
 ### 修改的位置会被发现吗？
-会。iOS 15+ 的定位带有 `isSimulatedBySoftware` 标记；Android 12+ 的定位带有 mock 标记并伴随系统通知。打卡、银行、游戏类 App 普遍会检测并拒绝。本工具不做任何"防检测"承诺。
+**有可能。** iOS 15 及以上的 App 可通过 [`isSimulatedBySoftware`](https://developer.apple.com/documentation/corelocation/cllocationsourceinformation/issimulatedbysoftware) 检查软件模拟标记，Android 12 及以上的 App 可通过 [`Location.isMock()`](https://developer.android.com/reference/android/location/Location#isMock()) 检查模拟标记。打卡、银行、游戏等 App 是否检查和拒绝模拟位置，取决于各自规则。
+
+### 为什么恢复真实定位后，地图还停在原来的位置？
+
+停止模拟后，手机可能还在等待新的定位结果。请先保持 USB 连接，轻点 iPhone「地图」里的定位箭头回到当前位置。如果蓝色圆圈较大，表示当前位置仍是估算值。可参考 [Apple 定位服务说明](https://support.apple.com/zh-cn/102515)。
 
 ### 如何安装 fakeGPS？
 推荐从 [GitHub Releases](https://github.com/sixzjd/fakeGPS-for-iPhone/releases/latest) 或官网 [fakegps.sixzjd.sbs](https://fakegps.sixzjd.sbs) 下载可执行文件，开箱即用；也可以克隆源码运行。
 
 ### 支持哪些城市的地标？
-内置天安门、国贸CBD、望京SOHO、上海外滩、深圳市民中心、巴黎埃菲尔铁塔、纽约时代广场、东京塔、伦敦大本钟等 9 个全球地标，还支持自定义添加。
+内置北京、上海、广州、巴黎、纽约、东京、伦敦和罗马的 [10 个地点](#内置地点)。点击预设会直接将位置应用到设备。
 
 
 ## 免责声明
@@ -193,61 +193,3 @@ HarmonyOS 2/3/4 走的是安卓那套接口，理论上同样可用。**HarmonyO
 ## License
 
 MIT
-
-## English
-
-# FakeGPS v6.2.5 - iPhone Virtual Location Tool
-
-FakeGPS is a cross-platform utility for setting a temporary virtual GPS location on an iPhone over USB. It runs on macOS and Windows, with no jailbreak or Xcode required.
-
-### Highlights
-
-- Set a location by clicking the map, searching a place, or entering coordinates
-- Double-click the coordinates at the bottom left to enter WGS-84 latitude and longitude in decimal degrees or DMS. Preview the point, then click **Set Location** to apply it.
-- Play GPX tracks, routes and waypoints using timestamps first, then recorded speed. Set a fallback speed (default 5 km/h) and choose whether to hold the endpoint or restore GPS.
-- Convert between AMap GCJ-02 coordinates and GPS WGS-84 automatically
-- Restore the iPhone's real location at any time
-- Check GitHub Releases at startup or use **Settings → General → Check for updates**. Review the notes and open the newer stable release to download it manually.
-- Android 12+ supported with nothing installed on the phone (injected over adb)
-- Open Settings with the gear button or Command + comma on macOS. Choose English, Simplified Chinese or the system language. Configure your AMap key under **Map & search**.
-
-### Download
-
-Get the latest release from [GitHub Releases](https://github.com/sixzjd/fakeGPS-for-iPhone/releases/latest) or [fakegps.sixzjd.sbs](https://fakegps.sixzjd.sbs).
-
-| Platform | Package | How to use |
-|----------|---------|------------|
-| macOS | `FakeGPS-macOS.dmg` | Open it and drag FakeGPS into Applications |
-| Windows | `FakeGPS-Windows-Setup.exe` | Choose the installation folder during setup |
-
-No Python installation is required for the packaged applications.
-
-### Requirements
-
-- Connect the phone with a data-capable USB cable
-- Trust the computer on the iPhone
-- iOS 15 or later. iOS 15/16 need no administrator rights; iOS 16+ requires Developer
-  Mode, and iOS 17+ may ask for permission once to start the tunneling service
-- Android 12 or later, with USB debugging enabled. `adb` ships inside the
-  installer, so there is nothing to install; an `adb` named by `FAKEGPS_ADB`
-  takes precedence when you have one
-- Xiaomi MIUI/HyperOS also needs Developer options > "USB debugging (Security
-  settings)" (a Mi account and a SIM are required to turn it on). "USB
-  installation" is **not** needed: nothing is installed on the phone
-- iOS 15/16 fetch the matching developer image (~10 MB) from github.com the
-  first time and cache it on the computer, so only that first run needs a
-  network that reaches GitHub
-- HarmonyOS NEXT (5/6) is **not** supported: Huawei removed the mock-location app
-  option from that OS and keeps the permission system-only
-- Windows users need [Apple Devices](https://apps.microsoft.com/store/detail/apple-devices/9NP83LWLPZ9K)
-
-### Source setup
-
-```bash
-git clone https://github.com/sixzjd/fakeGPS-for-iPhone.git
-cd fakeGPS-for-iPhone
-pip install -r requirements.txt
-python run_gui.py
-```
-
-The project is released under the MIT License.
