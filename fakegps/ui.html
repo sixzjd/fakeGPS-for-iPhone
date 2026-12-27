@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-platform="__PLATFORM__">
 <head>
 <meta charset="utf-8">
 <title>FakeGPS</title>
@@ -1036,22 +1036,53 @@ html, body {
   align-items: center;
   gap: 6px;
 }
-.update-btn {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  color: var(--cyan);
-  background: rgba(121,226,161,.12);
-  cursor: pointer;
-  transition: background .2s ease, color .2s ease, transform .2s ease;
+.update-btn, .subtle {
+  font: 500 12px var(--font-body); color: #ddd; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+  background: #ffffff09;
 }
-.update-btn:hover { color: #fff; background: rgba(121,226,161,.28); transform: translateY(1px); }
-.update-btn:disabled { opacity: .55; cursor: wait; }
-.update-btn[hidden] { display: none; }
-.update-btn.updating svg { animation: update-bounce 1s ease-in-out infinite; }
-@keyframes update-bounce { 50% { transform: translateY(3px); } }
+.update-btn { margin-left: auto; white-space: nowrap; }
+.update-btn:hover, .subtle:hover, .choice:hover, .choice:focus-visible { background: #ffffff19; color: white; }
+.update-btn.available { color: #8ae5b0; border-color: #8ae5b050; }
+dialog {
+  margin: auto; color: var(--text); background: #1d1d1e; border: 1px solid #ffffff28;
+  border-radius: 18px; padding: 24px; width: min(440px, 90vw); max-height: 88vh;
+  box-shadow: 0 24px 80px #0009; font-size: 13px;
+}
+dialog::backdrop { background: #0008; backdrop-filter: blur(5px); }
+dialog h2 { font-size: 19px; margin-bottom: 9px; }
+dialog p { color: #bbb; line-height: 1.55; }
+dialog [role=alert] { color: #ffb08a; }
+.dialog-actions, .file-nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.dialog-actions { margin-top: 22px; justify-content: flex-end; }
+.release-notes {
+  background: #141415; border-radius: 10px; padding: 14px; margin-top: 16px;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 38vh;
+  line-height: 1.6; color: #ddd; user-select: text;
+}
+#trackPicker { width: min(580px, 90vw); }
+.file-nav { margin-top: 14px; }
+.file-nav input { min-width: 100px; }
+#fileEntries { height: min(36vh, 310px); margin-top: 12px; overflow: auto; }
+#deviceList {
+  position: fixed; z-index: 3000; border: 1px solid var(--border-hover);
+  border-radius: 10px; background: #232324; box-shadow: 0 8px 30px #0008;
+  padding: 4px; overflow: auto; max-height: 180px;
+}
+.choice {
+  color: #eee; background: none; border: 0; width: 100%; cursor: pointer;
+  text-align: left; font: 13px var(--font-body); padding: 10px;
+  border-radius: 7px; overflow-wrap: anywhere;
+}
+.choice[aria-selected=true] { background: #ffffff12; }
+.choice[aria-selected=true]::before { content: '✓  '; }
+.choice.folder::before { content: '›'; color: #aaa; margin-right: 10px; }
+.choice.track::before { content: 'GPX'; color: #8ae5b0; font: 11px var(--font-mono); margin-right: 10px; }
+#deviceSelect { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+#deviceSelect:disabled { color: var(--text-dim); cursor: default; }
+#deviceSelect:focus-visible { border-color: white; }
+[hidden] { display: none !important; }
+
 
 .sidebar-content {
   flex: 1;
@@ -1128,7 +1159,7 @@ html, body {
   overflow: hidden;
 }
 
-select {
+#deviceSelect {
   flex: 1 1 0;
   min-width: 0;
   padding: 10px 12px;
@@ -1146,12 +1177,6 @@ select {
   background-position: right 12px center;
   padding-right: 32px;
 }
-select:focus { border-color: var(--cyan); }
-select option {
-  background: var(--bg-deep);
-  color: var(--text);
-}
-
 .btn-icon {
   width: 40px;
   height: 40px;
@@ -1484,6 +1509,62 @@ input[readonly] {
 }
 .map-hint-overlay.show { opacity: 1; }
 
+#settingsBtn { position: relative; margin-left: auto; width: 34px; height: 34px; }
+#settingsBtn.available::after {
+  content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%;
+  background: #91dfb9; right: 3px; top: 3px; box-shadow: 0 0 0 2px #191919;
+}
+#settingsDialog { width: min(700px,94vw); padding: 0; overflow: hidden; }
+#settingsDialog[open] { display: flex; flex-direction: column; height: min(548px,90vh); }
+.settings-head, .setting, .settings-foot { display: flex; align-items: center; gap: 14px; }
+.settings-head { padding: 16px 22px; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.settings-head h2 { margin: 0; font-size: 17px; }
+#settingsTitle:focus, #closeSettings:focus { outline: none; }
+#closeSettings:focus-visible { outline: 2px solid #ccc; outline-offset: 2px; }
+.settings-head button { width: 30px; height: 30px; }
+.settings-body { display: flex; flex: 1; min-height: 0; }
+.settings-nav { width: 166px; flex-shrink: 0; padding: 16px 10px; background:#171718; border-right:1px solid var(--border); }
+.settings-nav button {
+  width: 100%; display: flex; align-items: center; gap: 10px; border: none;
+  padding: 11px; margin-bottom: 5px; border-radius: 8px;
+  font: 500 13px var(--font-body); background: transparent; color: #bbb; cursor: pointer;
+}
+.settings-nav button:hover { background:#ffffff0b; }
+.settings-nav [aria-pressed=true] { background:#343435; color:#fff; }
+.settings-main { flex:1; padding: 5px 22px 18px; overflow:auto; min-width:0; }
+.setting { justify-content: space-between; border-bottom: 1px solid #ffffff12; padding: 14px 0; }
+.setting:last-child { border-bottom: 0; }
+.setting p, .setting small { display:block; color:#aaa; font-size:11.5px; line-height:1.5; padding-top:4px; }
+.setting strong { font-weight:500; }
+.setting button, .segments { flex-shrink:0; }
+.segments { display:flex; padding:3px; background:#101011; border-radius:9px; }
+.segments button { background:none; color:#bbb; font:500 12px var(--font-body); padding:7px 10px;
+  border:none; border-radius:6px; cursor:pointer; }
+.segments button[aria-pressed=true] { background:#414143; color:white; box-shadow:0 1px 4px #0006; }
+.toggle { width:36px; height:21px; border:none; background:#484849; border-radius:16px; cursor:pointer; }
+.toggle::after { display:block; content:''; width:15px; height:15px; background:#fff; border-radius:50%; margin-left:3px; }
+.toggle[aria-checked=true] { background:#efefef; }
+.toggle[aria-checked=true]::after { background:#181818; margin-left:18px; }
+.settings-foot { font-size:12px; padding:12px 20px; min-height:44px; color:#aaa; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+#settingsMessage { flex:1; user-select:text; }
+#settingsDialog .update-btn { margin:0; }
+#settingsDialog .danger-text { color:#ff9797; }
+#settingsDialog #keyInputView, #settingsDialog #keySavedView { padding-top:10px; }
+#settingsDialog .key-saved { gap:8px; }
+#settingsDialog .key-saved>div { flex:1; }
+#settingsDialog .btn-icon { color:#eee; }
+#settingsDialog .brand { display:flex; align-items:center; gap:12px; margin:16px 0; }
+#settingsDialog .brand strong { font:600 17px var(--font-mono); }
+#settingsDialog button:disabled { opacity:.5; cursor:wait; }
+#fallbackSpeed { flex:none; width:70px; text-align:right; padding:7px; }
+#confirmAction { color:#fff; background:#ae373b; border-color:transparent; }
+
+/* Center the search field within the map, clear of the zoom controls. */
+html[data-platform="darwin"] .search-overlay {
+  position: absolute;
+  width: min(420px, calc(100% - 128px));
+}
+html[data-platform="darwin"] .location-badge { top: 80px; }
 </style>
 </head>
 <body>
@@ -1515,8 +1596,8 @@ input[readonly] {
 
       <div class="coords-format" id="coordsFormat">
         <span>Format:</span>
-        <label class="selected" data-fmt="decimal" onclick="setCoordFormat('decimal')">Decimal</label>
-        <label data-fmt="dms" onclick="setCoordFormat('dms')">DMS</label>
+        <label data-fmt="decimal" onclick="savePref('format','decimal')">Decimal</label>
+        <label class="selected" data-fmt="dms" onclick="savePref('format','dms')">DMS</label>
       </div>
       <div class="action-row" id="actionBtns" style="display:none">
         <button class="btn btn-primary" onclick="applyLocation()">Set Location</button>
@@ -1543,13 +1624,14 @@ input[readonly] {
         <div class="app-title">FAKEGPS</div>
         <div class="version-row">
           <div class="app-version">v__VERSION__</div>
-          <button id="updateBtn" class="update-btn" hidden title="Download update" aria-label="Download update" onclick="startUpdate()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 4v13"/><path d="m7 12 5 5 5-5"/><path d="M5 20h14"/>
-            </svg>
-          </button>
         </div>
       </div>
+      <button id="settingsBtn" class="btn-icon" aria-label="Settings" onclick="openSettings()">
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9.5 2-.6 2.6-1.8 1-2.6-.7L2 9.1l2 1.9v2l-2 1.9 2.5 4.2 2.6-.7 1.8 1 .6 2.6h5l.6-2.6 1.8-1 2.6.7 2.5-4.2-2-1.9v-2l2-1.9-2.5-4.2-2.6.7-1.8-1L14.5 2z"/><circle cx="12" cy="12" r="3.5"/>
+        </svg>
+      </button>
+
     </div>
 
     <div class="sidebar-content">
@@ -1559,9 +1641,8 @@ input[readonly] {
         <div class="section-label">Device</div>
         <div class="card">
           <div class="device-select-row">
-            <select id="deviceSelect">
-              <option value="">Scanning...</option>
-            </select>
+            <button id="deviceSelect" aria-haspopup="listbox" aria-expanded="false"
+                    aria-controls="deviceList" disabled>Scanning...</button>
             <button class="btn-icon" onclick="refreshDevices()" title="Refresh devices">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
@@ -1572,29 +1653,6 @@ input[readonly] {
           <div class="device-status" id="deviceStatus">
             <span class="status-dot" id="statusDot"></span>
             <span id="statusText">No device connected</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- AMap API Key -->
-      <div class="section animate-in" style="animation-delay: 0.2s">
-        <div class="section-label">AMap API Key</div>
-        <div class="card">
-          <div id="keyInputView">
-            <div class="input-row">
-              <input type="password" id="amapKeyInput" placeholder="Enter AMap REST API Key" />
-              <button class="btn btn-primary" onclick="saveKey()" style="white-space:nowrap">Save</button>
-            </div>
-            <div class="key-status">Required for place search</div>
-          </div>
-          <div id="keySavedView" style="display:none">
-            <div class="key-saved">
-              <div>
-                <div class="key-display" id="keyDisplay">****</div>
-                <div class="key-status">Key configured</div>
-              </div>
-              <button class="btn btn-danger" onclick="clearKey()">Clear</button>
-            </div>
           </div>
         </div>
       </div>
@@ -1612,7 +1670,7 @@ input[readonly] {
         <div class="section-label">GPX Playback</div>
         <div class="card">
           <div class="gpx-row">
-            <input type="text" id="gpxPath" placeholder="Select .gpx file..." readonly />
+            <input type="text" id="gpxPath" placeholder="Select .gpx file..." readonly onclick="browseGpx()" />
             <button class="btn btn-ghost" onclick="browseGpx()" style="white-space:nowrap">Browse</button>
           </div>
           <button class="btn btn-primary" id="playGpxBtn" onclick="playGpx()" style="width:100%;margin-top:8px">
@@ -1642,13 +1700,91 @@ input[readonly] {
 
 </div>
 
+<div id="deviceList" role="listbox" aria-label="Connected devices" hidden></div>
+
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <header class="settings-head">
+    <h2 id="settingsTitle" tabindex="-1" autofocus>Settings</h2>
+    <button class="btn-icon" id="closeSettings" onclick="byId('settingsDialog').close()" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+  </header>
+  <div class="settings-body">
+    <nav class="settings-nav" id="settingsTabs"></nav>
+    <div class="settings-main">
+      <section id="generalPanel"></section>
+      <section id="mapsPanel" hidden><div id="mapOptions"></div>
+        <div style="padding-top:14px">
+          <strong>AMap API Key</strong>
+          <div id="keyInputView">
+            <div class="input-row">
+              <input type="password" id="amapKeyInput" autocomplete="off" placeholder="Enter AMap REST API Key" />
+              <button class="subtle" data-test-key onclick="testKey()">Test</button>
+              <button class="btn btn-primary" onclick="saveKey()">Save</button>
+            </div>
+          </div>
+          <div id="keySavedView" hidden>
+            <div class="key-saved">
+              <div><div class="key-display" id="keyDisplay"></div><div class="key-status">Key configured</div></div>
+              <button class="subtle" data-test-key onclick="testKey()">Test</button>
+              <button class="subtle danger-text" onclick="confirmChange('key')">Clear</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="gpxPanel" hidden></section>
+      <section id="dataPanel" hidden></section>
+      <section id="aboutPanel" hidden></section>
+    </div>
+  </div>
+  <footer class="settings-foot"><span id="settingsMessage" role="status"></span><span>FakeGPS v__VERSION__</span></footer>
+</dialog>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle"></h2><p id="confirmDetail"></p>
+  <div class="dialog-actions">
+    <button class="subtle" autofocus onclick="byId('confirmDialog').close()">Cancel</button>
+    <button class="btn btn-primary" id="confirmAction">Confirm</button>
+  </div>
+</dialog>
+
+<dialog id="updateDialog" aria-labelledby="updateTitle" aria-describedby="updateDetail">
+  <h2 id="updateTitle"></h2>
+  <p id="updateDetail" aria-live="polite"></p>
+  <div id="releaseNotes" class="release-notes" tabindex="0" aria-label="Release notes" hidden></div>
+  <p id="releaseError" role="alert"></p>
+  <div class="dialog-actions">
+    <button class="subtle" id="dismissUpdate" onclick="dismissUpdate()">Close</button>
+    <button class="subtle" id="releasePage" onclick="openRelease()">GitHub Releases</button>
+    <button class="btn btn-primary" id="retryUpdate" onclick="checkUpdates(true)">Retry</button>
+  </div>
+</dialog>
+
+<dialog id="trackPicker" aria-labelledby="pickerTitle">
+  <h2 id="pickerTitle">Choose a GPX file</h2>
+  <p>Open a folder or enter a path to a .gpx file.</p>
+  <form class="file-nav" id="pathForm">
+    <input type="text" id="folderPath" aria-label="Folder or GPX file path" spellcheck="false" autocomplete="off" />
+    <button class="btn btn-primary">Go</button>
+  </form>
+  <div class="file-nav">
+    <button class="subtle" onclick="loadFolder('')">Home</button>
+    <button class="subtle" onclick="loadFolder('~/Desktop')">Desktop</button>
+    <button class="subtle" onclick="loadFolder('~/Downloads')">Downloads</button>
+    <button class="subtle" id="upFolder" onclick="loadFolder(parentFolder)">↑ Up</button>
+  </div>
+  <div id="fileEntries" aria-live="polite"></div>
+  <div class="dialog-actions"><button class="subtle" onclick="byId('trackPicker').close()">Cancel</button></div>
+</dialog>
+
 <script>
 // ── State ──
 var selectedLat = null, selectedLng = null, marker = null;
 var _locationActive = false;
-var _coordFormat = 'decimal';
+var _coordFormat = 'dms';
 var _searchResults = [];
 var _activeSearchIdx = -1;
+var searchEpoch = 0;
+var prefs = {language:'system',source:'auto',follow:true,endpoint:'hold',fallbackSpeed:5,autoUpdate:true,city:'beijing',format:'dms'};
 var AMAP_KEY = '';
 var _searchTimer = null;
 
@@ -1657,10 +1793,11 @@ var _searchTimer = null;
 function decimalToDMS(lat, lng) {
   function toDMS(val, isLat) {
     var dir = isLat ? (val >= 0 ? 'N' : 'S') : (val >= 0 ? 'E' : 'W');
-    val = Math.abs(val);
-    var d = Math.floor(val);
-    var m = Math.floor((val - d) * 60);
-    var s = ((val - d) * 60 - m) * 60;
+    // Round before splitting so seconds and minutes carry into the next unit.
+    var tenths = Math.round(Math.abs(val) * 36000);
+    var d = Math.floor(tenths / 36000);
+    var m = Math.floor(tenths / 600) % 60;
+    var s = (tenths % 600) / 10;
     return d + '\u00b0' + String(m).padStart(2,'0') + '\'' + s.toFixed(1) + '"' + dir;
   }
   return toDMS(lat, true) + ' ' + toDMS(lng, false);
@@ -1684,7 +1821,7 @@ function updateCoordsDisplay() {
   }
 }
 
-function showLocationActive(lat, lng) {
+function showLocationActive(lat, lng, follow=true) {
   _locationActive = true;
   var badge = document.getElementById('locationBadge');
   var badgeCoords = document.getElementById('badgeCoords');
@@ -1695,18 +1832,18 @@ function showLocationActive(lat, lng) {
   document.getElementById('coordsFormat').classList.add('visible');
   // Tiles are GCJ-02: display the active point at its converted position so
   // applying the spoof never yanks the view sideways by the coord offset.
-  var gcj = isInChina(lat, lng) ? wgs84ToGcj02(lat, lng) : [lat, lng];
+  var gcj = displayPoint(lat, lng, follow || usingGcj02);
   if (marker) map.removeLayer(marker);
   marker = L.marker(gcj, {icon: markerIcon}).addTo(map);
-  map.flyTo(gcj, Math.max(map.getZoom(), 15), {duration: 0.8});
-  document.getElementById('coordsHint').textContent = 'Location active';
+  if (follow) map.flyTo(gcj, Math.max(map.getZoom(), 15), {duration: 0.8});
+  document.getElementById('coordsHint').textContent = translate('Location active');
 }
 
 function locationFailed() {
   // Called from Python when the spoof could not be applied: roll the UI
   // back so it never claims a location that is not active.
   hideLocationActive();
-  document.getElementById('coordsHint').textContent = 'Failed — check the log and retry';
+  document.getElementById('coordsHint').textContent = translate('Failed — check the log and retry');
 }
 
 function hideLocationActive() {
@@ -1720,83 +1857,75 @@ function hideLocationActive() {
 // ── Map Init ──
 var map = L.map('map', {
   zoomControl: true,
-  attributionControl: true
+  attributionControl: true,
+  worldCopyJump: true,
+  minZoom: 2,
+  maxZoom: 18
 }).setView([39.9087, 116.3975], 13);
 
-// Dual tile layers: AMap (GCJ-02, China only) + OSM (WGS-84, global fallback)
 var amapLayer = L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
   subdomains: ['1','2','3','4'],
   attribution: '&copy; Amap'
 });
-// OSM's tile host is not reachable on some networks and can leave WebView
-// showing a blank map. ArcGIS provides a global WGS-84 street layer without
-// requiring a key, so use it for locations outside mainland China.
-var globalLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-  attribution: '&copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
-});
-
-// True when the active tile layer uses GCJ-02 projection (AMap/China)
-var usingGcj02 = true;
-var amapTileFailed = false;
+// Ask for a real error instead of a successful "Map data not yet available" image.
+var worldUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}?blankTile=false';
+var worldCredits = '&copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+var globalLayer = L.tileLayer(worldUrl, {attribution: worldCredits});
+// Mainland street tiles can be missing from zoom 14 onwards. If the detail
+// service fails, scale the overview instead of loading a third provider.
+var overviewLayer = L.tileLayer(worldUrl, {attribution: worldCredits, maxNativeZoom: 13});
+var activeLayer = null;
+var usingGcj02 = false;
 
 function isInChina(lat, lng) {
-  // Rough bounding box for mainland China
+  // Approximate mainland coverage. Always pass a wrapped longitude.
   return lat >= 18 && lat <= 54 && lng >= 73 && lng <= 135;
 }
 
-function removeGlobalLayers() {
-  if (map.hasLayer(globalLayer)) map.removeLayer(globalLayer);
-  if (window._cartoLayer && map.hasLayer(window._cartoLayer)) {
-    map.removeLayer(window._cartoLayer);
+function displayPoint(lat, lng, gcj) {
+  return gcj && prefs.source !== "global" && isInChina(lat, lng) ? wgs84ToGcj02(lat, lng) : [lat, lng];
+}
+
+function switchLayer(layer) {
+  if (layer === activeLayer) return;
+  if (activeLayer) map.removeLayer(activeLayer);
+  activeLayer = layer;
+  usingGcj02 = layer === amapLayer;
+  layer.addTo(map);
+  if (marker && selectedLat !== null) {
+    marker.setLatLng(displayPoint(selectedLat, selectedLng, usingGcj02));
   }
 }
 
 function updateTileLayer() {
   var center = map.getCenter();
-  var china = isInChina(center.lat, center.lng);
-  if (china && !usingGcj02) {
-    removeGlobalLayers();
-    amapLayer.addTo(map);
-    usingGcj02 = true;
-  } else if (!china && usingGcj02) {
-    map.removeLayer(amapLayer);
-    removeGlobalLayers();
-    globalLayer.addTo(map);
-    usingGcj02 = false;
+  // Leaflet wraps tile indices but not getCenter() or click coordinates.
+  if (center.lng < -180 || center.lng > 180) {
+    map.setView(center.wrap(), map.getZoom(), {animate: false});
+    return;
   }
-  // Recalculate tile positions after switching between GCJ-02 and WGS-84
-  // layers; this prevents stale global tiles from covering AMap after a
-  // round trip from overseas back into China.
-  map.invalidateSize({pan: false});
+  var local = prefs.source === 'amap' || (prefs.source === 'auto' &&
+    map.getZoom() >= 6 && isInChina(center.lat, center.lng));
+  switchLayer(local ? amapLayer : globalLayer);
 }
 
-// AMap is restricted to China and can also be unreachable on some networks.
-// Fall back to global OSM tiles instead of leaving a blank map.
-amapLayer.on('tileerror', function() {
-  if (!amapTileFailed && !isInChina(map.getCenter().lat, map.getCenter().lng)) {
-    amapTileFailed = true;
-    if (map.hasLayer(amapLayer)) map.removeLayer(amapLayer);
-    if (!map.hasLayer(globalLayer)) globalLayer.addTo(map);
-    usingGcj02 = false;
+function onTileError(e) {
+  // Ignore late responses from previous views and missing peripheral tiles.
+  if (activeLayer !== e.target || e.coords.z !== map.getZoom()) return;
+  var center = map.project(map.getCenter().wrap(), e.coords.z).divideBy(256).floor();
+  if (center.x !== e.coords.x || center.y !== e.coords.y) return;
+  if (activeLayer === amapLayer || (activeLayer === globalLayer && e.coords.z > 13)) {
+    switchLayer(overviewLayer);
+    showToast('Detailed map unavailable. Showing an overview.', 'info');
+  } else {
+    showToast('Map could not load. Move or zoom to retry.', 'error');
   }
-});
+}
 
-globalLayer.on('tileerror', function() {
-  // Retry through Carto if ArcGIS is temporarily unavailable. This keeps the
-  // Leaflet canvas alive instead of allowing a failed tile source to blank it.
-  if (!map.hasLayer(globalLayer)) return;
-  map.removeLayer(globalLayer);
-  if (!window._cartoLayer) {
-    window._cartoLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-    });
-  }
-  window._cartoLayer.addTo(map);
+[amapLayer, globalLayer, overviewLayer].forEach(function(layer) {
+  layer.on('tileerror', onTileError);
 });
-
-amapLayer.addTo(map);
-map.on('moveend zoomend', updateTileLayer);
+map.on('moveend', updateTileLayer);
 updateTileLayer();
 
 // Custom marker icon — same pin as the app icon, tile background cut away
@@ -1830,11 +1959,11 @@ function wgs84ToGcj02(lat, lng) {
 // ── Select Point ──
 function selectPoint(lat, lng) {
   // If viewing AMap (GCJ-02 tiles), convert to WGS-84 for GPS.
-  // If viewing OSM (WGS-84 tiles), coordinates are already correct.
-  var result = usingGcj02 ? gcj02ToWgs84(lat, lng) : [lat, lng];
+  // Global tiles already use WGS-84.
+  var result = usingGcj02 && isInChina(lat, lng) ? gcj02ToWgs84(lat, lng) : [lat, lng];
   selectedLat = result[0]; selectedLng = result[1];
   updateCoordsDisplay();
-  document.getElementById('coordsHint').textContent = 'Click "Set Location" to apply';
+  document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
   document.getElementById('actionBtns').style.display = 'flex';
   document.getElementById('coordsFormat').classList.add('visible');
   // Notify Python
@@ -1845,15 +1974,16 @@ function selectPoint(lat, lng) {
 // ── Map Click ──
 map.on('click', function(e) {
   if (marker) map.removeLayer(marker);
-  marker = L.marker([e.latlng.lat, e.latlng.lng], {icon: markerIcon}).addTo(map);
-  selectPoint(e.latlng.lat, e.latlng.lng);
+  var point = e.latlng.wrap();
+  marker = L.marker(e.latlng, {icon: markerIcon}).addTo(map);
+  selectPoint(point.lat, point.lng);
 });
 
 // ── Actions ──
 function applyLocation() {
   if (selectedLat === null) return;
   document.title = 'SET:' + selectedLat + ',' + selectedLng;
-  document.getElementById('coordsHint').textContent = 'Setting location...';
+  document.getElementById('coordsHint').textContent = translate('Setting location...');
   // Call pywebview API if available; Python confirms via showLocationActive()
   // on success or locationFailed() on error.
   if (window.pywebview && window.pywebview.api) {
@@ -1892,6 +2022,7 @@ function restoreLocation() {
 
 // ── Search ──
 function doSearch() {
+  var epoch = ++searchEpoch;
   var val = document.getElementById('searchInput').value.trim();
   if (!val) { hideDropdown(); return; }
   // Direct coordinate input
@@ -1899,18 +2030,13 @@ function doSearch() {
     || val.match(/^(\d+\.\d+)[,\s]+(\d+\.\d+)$/);
   if (coordMatch) {
     var lat = parseFloat(coordMatch[1]), lng = parseFloat(coordMatch[2]);
-    // User-entered coords are WGS-84; display at correct position for current tiles
-    var dispLat = lat, dispLng = lng;
-    if (usingGcj02) {
-      var g = wgs84ToGcj02(lat, lng);
-      dispLat = g[0]; dispLng = g[1];
-    }
-    map.setView([dispLat, dispLng], 15);
+    var dest = displayPoint(lat, lng, true);
+    map.setView(dest, 15);
     if (marker) map.removeLayer(marker);
-    marker = L.marker([dispLat, dispLng], {icon: markerIcon}).addTo(map);
+    marker = L.marker(dest, {icon: markerIcon}).addTo(map);
     selectedLat = lat; selectedLng = lng;
     updateCoordsDisplay();
-    document.getElementById('coordsHint').textContent = 'Click "Set Location" to apply';
+    document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
     document.getElementById('actionBtns').style.display = 'flex';
     document.getElementById('coordsFormat').classList.add('visible');
     document.title = 'SELECT:' + selectedLat + ',' + selectedLng;
@@ -1929,16 +2055,17 @@ function doSearch() {
   };
   var globalQuery = GLOBAL_SEARCH_ALIASES[val];
   if (globalQuery) {
-    searchGlobal(val, globalQuery);
+    searchGlobal(val, globalQuery, epoch);
     return;
   }
   showToast('Searching...', 'info');
   if (AMAP_KEY) {
-    var amapUrl = 'https://restapi.amap.com/v3/place/text?key=' + AMAP_KEY
+    var amapUrl = 'https://restapi.amap.com/v3/place/text?key=' + encodeURIComponent(AMAP_KEY)
       + '&keywords=' + encodeURIComponent(val) + '&output=json&offset=10';
-    fetch(amapUrl)
+    fetch(amapUrl,{cache:"no-store"})
       .then(function(r){if (!r.ok) throw new Error('AMap HTTP ' + r.status); return r.json();})
       .then(function(data){
+      if(epoch !== searchEpoch)return;
         if(data.pois && data.pois.length > 0){
           showDropdown(data.pois.map(function(poi){
             var loc = poi.location.split(',');
@@ -1946,24 +2073,26 @@ function doSearch() {
             var addr = poi.address || '';
             return {name: poi.name, address: city + (addr ? ' · ' + addr : ''), lat: parseFloat(loc[1]), lng: parseFloat(loc[0]), gcj02: true};
           }));
-        } else { return searchGlobal(val, val); }
+        } else { return searchGlobal(val, val, epoch); }
       })
-      .catch(function(){ return searchGlobal(val, val); });
+      .catch(function(){ return searchGlobal(val, val, epoch); });
     return;
   }
-  searchGlobal(val, val);
+  searchGlobal(val, val, epoch);
 }
 
 // Global fallback for places outside AMap coverage. Photon returns WGS-84
 // coordinates and is reachable from networks where Nominatim is blocked.
-function searchGlobal(displayValue, queryValue) {
+function searchGlobal(displayValue, queryValue, epoch) {
+  if(epoch !== searchEpoch)return;
   var url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(queryValue) + '&limit=8';
   Promise.race([
-    fetch(url, {headers:{'Accept':'application/json'}}),
+    fetch(url, {cache:'no-store',headers:{'Accept':'application/json'}}),
     new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('timeout')); }, 8000); })
   ])
     .then(function(r){return r.json();})
     .then(function(data){
+      if(epoch !== searchEpoch)return;
       if(data && data.features && data.features.length > 0){
         showDropdown(data.features.map(function(item){
           var p = item.properties || {};
@@ -1987,31 +2116,18 @@ function showDropdown(results) {
   results.forEach(function(r) {
     var item = document.createElement('div');
     item.className = 'search-item';
-    item.innerHTML = '<div class="name">' + r.name + '</div><div class="addr">' + r.address + '</div>';
+    item.innerHTML = '<div class="name"></div><div class="addr"></div>';
+    item.firstChild.textContent = r.name;
+    item.lastChild.textContent = r.address;
     item.onclick = function() {
-      // Determine WGS-84 coords (for GPS) and display coords (for map marker)
-      var wgsLat, wgsLng, dispLat, dispLng;
-      if (r.gcj02) {
-        // AMap result: coords are GCJ-02
-        var w = gcj02ToWgs84(r.lat, r.lng);
-        wgsLat = w[0]; wgsLng = w[1];
-        dispLat = r.lat; dispLng = r.lng;
-      } else {
-        // Nominatim result: coords are WGS-84
-        wgsLat = r.lat; wgsLng = r.lng;
-        if (usingGcj02) {
-          var g = wgs84ToGcj02(r.lat, r.lng);
-          dispLat = g[0]; dispLng = g[1];
-        } else {
-          dispLat = r.lat; dispLng = r.lng;
-        }
-      }
-      map.setView([dispLat, dispLng], 15);
+      var gps = r.gcj02 && isInChina(r.lat, r.lng) ? gcj02ToWgs84(r.lat, r.lng) : [r.lat, r.lng];
+      var dest = prefs.source === "global" ? gps : r.gcj02 ? [r.lat, r.lng] : displayPoint(r.lat, r.lng, true);
+      map.setView(dest, 15);
       if (marker) map.removeLayer(marker);
-      marker = L.marker([dispLat, dispLng], {icon: markerIcon}).addTo(map).bindPopup(r.name).openPopup();
-      selectedLat = wgsLat; selectedLng = wgsLng;
+      marker = L.marker(dest, {icon: markerIcon}).addTo(map).bindPopup(item.firstChild.cloneNode(true)).openPopup();
+      selectedLat = gps[0]; selectedLng = gps[1];
       updateCoordsDisplay();
-      document.getElementById('coordsHint').textContent = 'Click "Set Location" to apply';
+      document.getElementById('coordsHint').textContent = translate('Click "Set Location" to apply');
       document.getElementById('actionBtns').style.display = 'flex';
       document.getElementById('coordsFormat').classList.add('visible');
       document.title = 'SELECT:' + selectedLat + ',' + selectedLng;
@@ -2073,7 +2189,7 @@ document.getElementById('searchInput').addEventListener('keydown', function(e) {
 // ── Toast ──
 function showToast(msg, type) {
   var t = document.getElementById('toast');
-  t.textContent = msg;
+  t.textContent = translate(msg);
   t.className = 'toast show ' + (type || 'info');
   setTimeout(function(){ t.className = 'toast'; }, 3000);
 }
@@ -2105,18 +2221,13 @@ var BUILTIN_PLACES = [
     btn.onclick = function() {
       // Places store WGS-84 coords for GPS spoofing
       selectedLat = p.lat; selectedLng = p.lng;
-      document.getElementById('coordsDisplay').textContent = p.lat.toFixed(6) + ', ' + p.lng.toFixed(6);
-      document.getElementById('coordsHint').textContent = 'Setting ' + p.label + '...';
+      updateCoordsDisplay();
+      document.getElementById('coordsHint').textContent = tr('Setting ','正在设置 ') + btn.textContent + '…';
       document.getElementById('actionBtns').style.display = 'flex';
-      // Display marker at correct position for the tile layer that will be active
-      var dispLat = p.lat, dispLng = p.lng;
-      if (isInChina(p.lat, p.lng)) {
-        var gcj = wgs84ToGcj02(p.lat, p.lng);
-        dispLat = gcj[0]; dispLng = gcj[1];
-      }
-      map.setView([dispLat, dispLng], 15);
+      var dest = displayPoint(p.lat, p.lng, true);
+      map.setView(dest, 15);
       if (marker) map.removeLayer(marker);
-      marker = L.marker([dispLat, dispLng], {icon: markerIcon}).addTo(map);
+      marker = L.marker(dest, {icon: markerIcon}).addTo(map);
       // Auto-apply via title bridge (Python reads SET: from title)
       document.title = 'SET:' + p.lat + ',' + p.lng;
       if (window.pywebview && window.pywebview.api) {
@@ -2152,10 +2263,48 @@ function copyTunneld() {
 }
 
 // ── GPX ──
+function byId(id) { return document.getElementById(id); }
+var parentFolder = '', lastFolder = '', folderRequest = 0;
 function browseGpx() {
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.browse_gpx();
+  if(document.querySelector('dialog[open]')) return;
+  byId('trackPicker').showModal();
+  loadFolder(lastFolder);
+}
+byId('trackPicker').onclose = function() {
+  folderRequest++;
+  if (pendingNotice) { showUpdate(pendingNotice); pendingNotice = null; }
+};
+byId('pathForm').onsubmit = function(e) {
+  e.preventDefault();
+  loadFolder(byId('folderPath').value);
+};
+async function loadFolder(path) {
+  var id = ++folderRequest, list = byId('fileEntries'), result;
+  byId('folderPath').value = path;
+  byId('upFolder').disabled = true;
+  list.textContent = translate('Loading…');
+  try { result = await window.pywebview.api.browse_gpx(path); }
+  catch (_) { result = {error: 'Unable to open this folder.'}; }
+  if (id !== folderRequest || !byId('trackPicker').open) return;
+  if (result.error) { list.textContent = translate(result.error); return; }
+  if (result.file) { setGpxPath(result.file); byId('trackPicker').close(); return; }
+  parentFolder = result.parent;
+  lastFolder = result.path;
+  byId('folderPath').value = lastFolder;
+  byId('upFolder').disabled = parentFolder === lastFolder;
+  list.replaceChildren();
+  var base = result.path + (result.path.endsWith(result.separator) ? '' : result.separator);
+  function add(name, kind) {
+    var row = document.createElement('button');
+    row.className = 'choice ' + kind;
+    row.textContent = name;
+    row.onclick = function() { loadFolder(base + name); };
+    list.appendChild(row);
   }
+  result.tracks.forEach(function(name) { add(name, 'track'); });
+  result.folders.forEach(function(name) { add(name, 'folder'); });
+  if (!list.childElementCount) list.textContent = translate('No folders or GPX files here.');
+  list.scrollTop = 0;
 }
 
 function playGpx() {
@@ -2166,11 +2315,11 @@ function playGpx() {
   var path = document.getElementById('gpxPath').value;
   if (!path) { showToast('Please select a GPX file first', 'error'); return; }
   window._gpxPlaying = true;
-  document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Stop';
+  document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> '+translate('Stop');
   document.getElementById('gpxProgress').classList.add('visible');
   document.getElementById('gpxProgressBar').style.width = '0%';
   if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.play_gpx(path).catch(function() { gpxFinished('failed'); });
+    window.pywebview.api.play_gpx(path, prefs.fallbackSpeed).catch(function() { gpxFinished('failed'); });
   } else {
     gpxFinished('failed');
   }
@@ -2180,11 +2329,11 @@ function gpxProgress(index, total, lat, lon) {
   if (!window._gpxPlaying) return;
   selectedLat = lat;
   selectedLng = lon;
-  document.getElementById('coordsDisplay').textContent = lat.toFixed(6) + ', ' + lon.toFixed(6);
-  showLocationActive(lat, lon);
-  document.getElementById('coordsHint').textContent = 'GPX playing · ' + index + ' / ' + total;
+  updateCoordsDisplay();
+  showLocationActive(lat, lon, prefs.follow);
+  document.getElementById('coordsHint').textContent = tr('GPX playing · ','GPX 播放中 · ') + index + ' / ' + total;
   document.getElementById('gpxProgressBar').style.width = (100 * index / total) + '%';
-  document.getElementById('playGpxBtn').textContent = 'Stop · ' + index + ' / ' + total;
+  document.getElementById('playGpxBtn').textContent = tr('Stop · ','停止 · ') + index + ' / ' + total;
 }
 
 function gpxFinished(outcome, active) {
@@ -2192,76 +2341,387 @@ function gpxFinished(outcome, active) {
   document.getElementById('coordsHint').textContent = outcome === 'finished'
     ? 'GPX finished · Last location active'
     : (outcome === 'stopped' ? 'GPX stopped' : 'GPX failed · Check the log');
+  byId('coordsHint').textContent=translate(byId('coordsHint').textContent);
   window._gpxPlaying = false;
-  document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play GPX';
+  document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px"><polygon points="5 3 19 12 5 21 5 3"/></svg> '+translate('Play GPX');
   document.getElementById('gpxProgress').classList.remove('visible');
   document.getElementById('gpxProgressBar').style.width = '0%';
-  if (outcome === 'finished') logMsg('GPX playback finished.', 'success');
+  if (outcome === 'finished') {
+    logMsg('GPX playback finished.', 'success');
+    if (prefs.endpoint === 'restore') restoreLocation();
+  }
   else if (outcome === 'stopped') logMsg('GPX playback stopped.', 'info');
   else showToast('GPX playback failed. Check the log.', 'error');
 }
 
-// ── AMap Key ──
-function saveKey() {
-  var key = document.getElementById('amapKeyInput').value.trim();
-  if (!key) return;
-  AMAP_KEY = key;
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.save_amap_key(key);
+// Localize app-owned labels only. Never rewrite user filenames, notes, or map labels.
+var labels={
+  'Mock removed':'已移除模拟定位','Restore failed. Check the connection and retry.':'恢复失败，请检查连接后重试。',
+  'Search':'搜索','Search places or enter coordinates...':'搜索地点或输入坐标…',
+  'Click map to select':'点击地图选点','Tap anywhere on the map to pick a location':'在地图上选择要模拟的位置',
+  'Format:':'格式','Decimal':'十进制度','DMS':'度分秒','Set Location':'设置定位','Copy':'复制',
+  'Restore Real GPS':'恢复真实定位','Device':'设备','Quick Places':'常用地点','GPX Playback':'GPX 轨迹',
+  'Browse':'浏览','Play GPX':'播放 GPX','Stop':'停止','Log':'运行日志','Settings':'设置','Close':'关闭',
+  'AMap API Key':'高德 API Key','Test':'测试','Save':'保存','Clear':'清除','Key configured':'已配置密钥',
+  'Enter AMap REST API Key':'请输入高德 Web 服务密钥','Select .gpx file...':'选择 .gpx 文件…',
+  'Choose a GPX file':'选择 GPX 文件','Open a folder or enter a path to a .gpx file.':'打开文件夹，或输入 .gpx 文件路径。',
+  'Home':'主目录','Desktop':'桌面','Downloads':'下载','↑ Up':'上一级','Go':'前往','Cancel':'取消','Confirm':'确认',
+  'Refresh devices':'刷新设备','Copy the whole log to the clipboard':'复制全部日志','Scanning...':'扫描中…',
+  'No device connected':'未连接设备','Choose device':'选择设备','No device found':'未找到设备',
+  'Loading…':'正在加载…','No folders or GPX files here.':'此处没有文件夹或 GPX 文件。',
+  'Choose a .gpx file.':'请选择 .gpx 文件。','Cannot open this path. Check the path and access permissions.':'无法打开，请检查路径及访问权限。',
+  'Stop playback and restore real GPS before switching devices.':'切换设备前请先停止播放并恢复真实定位。',
+  'Refresh devices and try again.':'请刷新设备后重试。','Location set!':'定位已设置','Location active':'模拟定位中',
+  'Stop command sent. Wait for a fresh location in Maps.':'已发送停止指令，请等待手机地图刷新。',
+  'Simulation stopped. Check Maps for a fresh location.':'模拟已停止，请在手机地图中确认最新位置。',
+  'Click "Set Location" to apply':'点击“设置定位”以应用','Setting location...':'正在设置定位…',
+  'Stopping simulation...':'正在停止模拟…','Failed — check the log and retry':'设置失败，请查看日志后重试',
+  'Searching...':'正在搜索…','Not found':'未找到地点','Global search failed. Try coordinates.':'全球搜索失败，请尝试输入坐标。',
+  'Log copied':'日志已复制','Log is empty':'暂无日志','Copy failed':'复制失败','Command copied':'命令已复制',
+  'GPX finished · Last location active':'播放完成 · 保持终点定位','GPX stopped':'GPX 已停止',
+  'GPX failed · Check the log':'播放失败 · 请查看日志','GPX playback failed. Check the log.':'GPX 播放失败，请查看日志。',
+  'Please select a GPX file first':'请先选择 GPX 文件','Stop GPX playback before setting a point.':'请先停止播放 GPX 再设置定位。',
+  'Detailed map unavailable. Showing an overview.':'详细地图不可用，正在显示概览。','Map could not load. Move or zoom to retry.':'地图加载失败，请移动或缩放重试。',
+  'Checking for updates…':'正在检查更新…','Could not check for updates':'暂时无法检查更新','Update available':'发现新版本',
+  'No updates available':'暂无可用更新','Contacting GitHub Releases…':'正在获取 GitHub 正式版本信息…',
+  'Check your connection and try again, or visit GitHub Releases.':'请检查网络后重试，或前往 GitHub 发布页。',
+  'Retry':'重试','Later':'稍后再说','View release & download':'前往发布页下载','GitHub Releases':'查看发布页',
+  'Unable to open your browser. Please try again.':'无法打开浏览器，请重试。'
+};
+function translate(text) { return zh() && Object.prototype.hasOwnProperty.call(labels,text) ? labels[text] : text; }
+function applyLanguage() {
+  document.documentElement.lang=tr('en','zh-CN');
+  var reverse=Object.fromEntries(Object.entries(labels).map(([en,cn])=>[cn,en]));
+  function localized(s) { return translate(Object.prototype.hasOwnProperty.call(reverse,s)?reverse[s]:s); }
+  document.querySelectorAll('.section-label,.app button:not(.place-btn),#coordsFormat label,#coordsFormat span,#coordsDisplay,#coordsHint,#statusText,#settingsTitle,#mapsPanel strong,#mapsPanel button,.key-status,#trackPicker h2,#trackPicker p,#fileEntries:empty,#trackPicker button:not(.choice),#confirmDialog button,#retryUpdate').forEach(el=>{
+    el.childNodes.forEach(n=>{ if(n.nodeType===3 && n.textContent.trim()) n.textContent=n.textContent.replace(n.textContent.trim(),localized(n.textContent.trim())); });
+  });
+  document.querySelectorAll('input[placeholder],button[title],button[aria-label]').forEach(el=>{
+    for(var attr of ['title','placeholder','aria-label']) if(el.hasAttribute(attr)) el.setAttribute(attr,localized(el.getAttribute(attr)));
+  });
+  var english=['Tiananmen','Beijing CBD','Bird’s Nest','The Bund','Canton Tower','Eiffel Tower','Times Square','Tokyo Tower','Big Ben','Colosseum'];
+  document.querySelectorAll('.place-btn').forEach((el,i)=>{el.lastChild.textContent=tr(english[i],BUILTIN_PLACES[i].label);});
+  if(connectedCount) displayCount();
+  var hint=byId('coordsHint');
+  if (/^(Device: |设备：)/.test(hint.textContent)) hint.textContent=tr('Device: ','设备：')+deviceButton.textContent;
+  if(window.pywebview?.api.set_menu_language) window.pywebview.api.set_menu_language(zh());
+}
+var connectedCount=0;
+function displayCount() {
+  byId('statusText').textContent=connectedCount ? tr(connectedCount+' device(s) connected','已连接 '+connectedCount+' 台设备') : translate('No device connected');
+}
+
+// Settings are applied in place. Only explicit actions can erase local data.
+var currentPanel = 'general', viewTimer, rememberReady = false, updateVersion = '';
+var cities = {beijing:[39.9073,116.391215], shanghai:[31.240807,121.485998], guangzhou:[23.109,113.319111]};
+function zh() { return prefs.language === 'zh' || (prefs.language === 'system' && /^zh/i.test(navigator.language)); }
+function tr(en, cn) { return zh() ? cn : en; }
+function message(text) { byId('settingsMessage').textContent = text; }
+function failure() { message(tr('Action failed. Please retry.', '操作失败，请重试。')); }
+function makeButton(text, action, cls) {
+  var b = document.createElement('button');
+  b.className = cls || 'subtle';
+  b.textContent = text;
+  b.onclick = action;
+  return b;
+}
+function openSettings(panel) {
+  if (byId('confirmDialog').open || byId('trackPicker').open || byId('updateDialog').open) return;
+  closeDevices();
+  currentPanel = panel || 'general';
+  message('');
+  renderSettings();
+  if (!byId('settingsDialog').open) byId('settingsDialog').showModal();
+}
+document.addEventListener('keydown', function(e) {
+  if (e.target === byId('settingsTitle') && e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    byId('closeSettings').focus();
+    return;
   }
-  showKeySaved(key);
-  showToast('AMap Key saved', 'success');
-  logMsg('AMap Key saved.');
-}
-
-function clearKey() {
-  AMAP_KEY = '';
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.clear_amap_key();
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); browseGpx(); }
+});
+function renderSettings() {
+  var tabs = [
+    ['general',tr('General','通用'),'M4 6h6m4 0h6M4 18h10m4 0h2M10 3v6m6 6v6M4 12h2m4 0h10M8 9v6'],
+    ['maps',tr('Map & search','地图与搜索'),'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15'],
+    ['gpx',tr('GPX playback','GPX 播放'),'M7 5h9a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9M7 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0m14 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0'],
+    ['data',tr('Data & service','数据与维护'),'M3 6h18v5H3zm0 8h18v5H3zM6 8.5h1M6 16.5h1'],
+    ['about',tr('About','关于'),'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6m0-10v.2']
+  ];
+  byId('settingsTabs').replaceChildren();
+  tabs.forEach(function([id,label,path]) {
+    var button = makeButton(label, () => openSettings(id));
+    button.insertAdjacentHTML('afterbegin','<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>');
+    button.setAttribute('aria-pressed',String(currentPanel===id));
+    byId('settingsTabs').append(button);
+    byId(id+'Panel').hidden = currentPanel!==id;
+  });
+  var box = byId(currentPanel==='maps'?'mapOptions':currentPanel+'Panel');
+  box.replaceChildren();
+  box.parentElement.closest('.settings-main').scrollTop = 0;
+  function row(label, control, detail) {
+    var line=document.createElement('div'), text=document.createElement('div');
+    line.className='setting';
+    text.textContent=label;
+    if (detail) { var small=document.createElement('small'); small.textContent=detail; text.append(small); }
+    line.append(text,control); box.append(line);
   }
-  document.getElementById('keyInputView').style.display = 'block';
-  document.getElementById('keySavedView').style.display = 'none';
-  document.getElementById('amapKeyInput').value = '';
-  showToast('AMap Key cleared', 'info');
-  logMsg('AMap Key cleared.');
+  function choice(key,label,values,detail) {
+    var group=document.createElement('div');
+    group.className='segments';
+    group.setAttribute('role','group'); group.setAttribute('aria-label',label);
+    Object.entries(values).forEach(function([value,name]){
+      var b=makeButton(name,()=>savePref(key,value),'segment');
+      b.setAttribute('aria-pressed',String(prefs[key]===value)); group.append(b);
+    });
+    row(label,group,detail);
+  }
+  function toggle(key,label,detail) {
+    var b=makeButton('',()=>savePref(key,!prefs[key]),'toggle');
+    b.setAttribute('role','switch'); b.setAttribute('aria-label',label);
+    b.setAttribute('aria-checked',String(prefs[key])); row(label,b,detail);
+  }
+  function updatesRow() {
+    var b=makeButton(updateVersion?'v'+updateVersion:tr('Check for updates','检查更新'),()=>checkUpdates(true),'update-btn');
+    b.id='updateBtn'; b.classList.toggle('available',!!updateVersion);
+    row('FakeGPS v__VERSION__',b,tr('Stable releases on GitHub','GitHub 正式版本'));
+  }
+  if (currentPanel==='general') {
+    choice('language',tr('Language','界面语言'),{system:tr('System','跟随系统'),zh:'简体中文',en:'English'});
+    toggle('autoUpdate',tr('Check for updates at startup','启动时检查更新'));
+    toggle('restoreOnExit',tr('Restore iPhone GPS on exit','退出时恢复 iPhone 定位'),
+      tr('Closing a connection can also end simulation.','即使关闭此选项，断开连接也可能结束模拟。'));
+    toggle('rememberMap',tr('Remember map view','记住地图位置和缩放级别'),tr('Stored on this computer only.','仅保存在本机。'));
+    updatesRow();
+  } else if (currentPanel==='maps') {
+    choice('source',tr('Map source','地图来源'),{auto:tr('Auto','自动'),amap:tr('AMap','高德'),global:tr('Global','全球')},
+           tr('Auto uses AMap for mainland detail.','自动模式在大陆地区放大后优先使用高德。'));
+    choice('format',tr('Coordinates','坐标格式'),{decimal:tr('Decimal','十进制度'),dms:tr('DMS','度分秒')});
+    choice('city',tr('Starting city','初始城市'),{beijing:tr('Beijing','北京'),shanghai:tr('Shanghai','上海'),guangzhou:tr('Guangzhou','广州')},
+           tr('Used when no saved view exists.','未保存地图视野时使用。仅移动地图，不改变手机定位。'));
+  } else if (currentPanel==='gpx') {
+    var input=document.createElement('input');
+    input.type='text';input.inputMode='decimal';input.value=prefs.fallbackSpeed;input.id='fallbackSpeed';
+    input.setAttribute('aria-label',tr('Fallback speed (km/h)','备用播放速度'));
+    input.onchange=function(){
+      var v=Number(input.value);
+      if (!(v>0&&v<=1000)) { input.value=prefs.fallbackSpeed;message(tr('Use a positive speed up to 1000 km/h.','请输入大于 0 且不超过 1000 的速度。')); return; }
+      savePref('fallbackSpeed',v);
+    };
+    input.onkeydown=e=>{if(e.key==='Enter')input.blur();};
+    row(tr('Fallback speed (km/h)','备用播放速度'),input,
+        tr('Timestamps take priority, then recorded speed. Only untimed sections without usable speed use this value. Applies on next play.',
+           'GPX速度不可用时，以此速度播放'));
+    choice('endpoint',tr('After playback','播放结束后'),{hold:tr('Hold last point','保持终点'),restore:tr('Restore GPS','恢复定位')});
+    toggle('follow',tr('Follow playback on the map','地图跟随 GPX 播放'));
+  } else if (currentPanel==='data') {
+    row(tr('Local cache','本地缓存'),makeButton(tr('Clear all…','清除所有缓存…'),()=>confirmChange('all'),'subtle danger-text'),
+        tr('Includes the saved AMap key.','包括已保存的高德 API Key。'));
+    var controls=document.createElement('div'); controls.className='file-nav'; controls.style.marginTop='0';
+    for (let [id,label] of [['map',tr('Map','地图')],['search',tr('Search','搜索')],['logs',tr('Logs','日志')],['key',tr('API key','密钥')]]) {
+      controls.append(makeButton(label,()=>confirmChange(id)));
+    }
+    row(tr('Clear by type','分类清理'),controls);
+    row(tr('Diagnostics','诊断报告'),makeButton(tr('Export','导出'),exportReport),tr('Excludes keys, device IDs and locations.','不含密钥、设备标识或坐标。'));
+    if ('__PLATFORM__'==='darwin') row(tr('iPhone connection service','iPhone 连接服务'),makeButton(tr('Restart…','重启…'),()=>confirmChange('restart')));
+    row(tr('Preferences','偏好设置'),makeButton(tr('Restore defaults…','恢复默认值…'),()=>confirmChange('reset')));
+  } else {
+    var brand=document.createElement('div');brand.className='brand';
+    brand.append(document.querySelector('.app-logo').cloneNode(true));
+    var title=document.createElement('strong');title.textContent='FAKEGPS';brand.append(title);box.append(brand);
+    updatesRow();
+    for (let [id,label] of [['notes',tr('Release notes','更新日志')],['site',tr('Website','官方网站')],['repo',tr('GitHub repository','GitHub 仓库')],['issues',tr('Report an issue','反馈问题')],['license',tr('MIT license','MIT 开源许可证')]]) {
+      row(label,makeButton(tr('Open','打开'),()=>openLink(id)));
+    }
+  }
 }
-
-function showKeySaved(key) {
-  var masked = key.length > 8 ? key.substring(0, 4) + '****' + key.substring(key.length - 4) : '****';
-  document.getElementById('keyDisplay').textContent = 'Key: ' + masked;
-  document.getElementById('keyInputView').style.display = 'none';
-  document.getElementById('keySavedView').style.display = 'block';
+async function savePref(key,value) {
+  try {
+    if (!await window.pywebview.api.save_preference(key,value)) throw Error();
+    prefs[key]=value;
+    message(tr('Saved','已保存'));
+    if(key==='language') applyLanguage();
+    if(key==='format') setCoordFormat(value);
+    if(key==='source') updateTileLayer();
+    if(key==='city') { delete prefs.viewport; goHome(); }
+    if(key==='rememberMap') { if(value) rememberView(); else clearTimeout(viewTimer); }
+    if(byId('settingsDialog').open && key!=='fallbackSpeed') renderSettings();
+  } catch (_) { renderSettings(); failure(); }
 }
-
+function goHome() {
+  var point=cities[prefs.city];
+  map.setView(displayPoint(point[0],point[1],true),13,{animate:false});
+}
+function rememberView() {
+  clearTimeout(viewTimer);
+  if(!rememberReady || !prefs.rememberMap || window._gpxPlaying) return;
+  viewTimer=setTimeout(function(){
+    var c=map.getCenter().wrap();
+    var point=usingGcj02 && isInChina(c.lat,c.lng)?gcj02ToWgs84(c.lat,c.lng):[c.lat,c.lng];
+    window.pywebview.api.save_preference('viewport',[...point,map.getZoom()]).catch(()=>{});
+  },350);
+}
+async function initialize() {
+  var api=window.pywebview.api;
+  try { Object.assign(prefs,await api.get_preferences()); }
+  catch (_) { showToast(tr('Could not load settings.','无法读取设置。'),'error'); }
+  applyLanguage();
+  setCoordFormat(prefs.format);
+  var v=prefs.viewport;
+  if(prefs.rememberMap && v) map.setView(displayPoint(v[0],v[1],v[2]>=6||prefs.source==='amap'),v[2],{animate:false});
+  else goHome();
+  updateTileLayer();
+  rememberReady=true;
+  if(api.get_amap_key) api.get_amap_key().then(setAmapKey).catch(()=>{});
+  if(prefs.autoUpdate) checkUpdates(false);
+  refreshDevices();
+}
+async function openLink(target) {
+  try { if(await window.pywebview.api.open_link(target)) return; } catch (_) {}
+  if(byId('settingsDialog').open) failure(); else showToast(tr('Could not open link','无法打开链接'),'error');
+}
+async function exportReport() {
+  try { message(tr('Saved to ','已导出至 ')+await window.pywebview.api.export_diagnostics()); }
+  catch (_) { failure(); }
+}
+function confirmChange(scope) {
+  var actions={
+    all:[tr('Clear all cache?','清除所有缓存？'),tr('Remove the saved AMap key, map cache and saved view, current search, GPX path and app log. Preferences, GPX files and paired devices are kept.','将清除高德密钥、地图缓存与已保存视野、当前搜索、GPX 路径和应用日志。保留偏好设置、GPX 原文件和设备配对。')],
+    map:[tr('Clear map cache?','清除地图缓存？'),tr('The saved view will be removed and the current map reloaded.','清除已保存视野并重新加载当前地图。')],
+    key:[tr('Remove AMap key?','移除高德密钥？'),tr('You will need to enter it again to use AMap search.','下次使用高德搜索需重新输入密钥。')],
+    search:[tr('Clear search?','清除搜索记录？'),tr('Clear this session’s search field and results.','清除本次会话的搜索词和结果。')],
+    logs:[tr('Clear logs?','清除日志？'),tr('Remove the visible log and local FakeGPS error log.','清除当前窗口的日志和本机 FakeGPS 错误日志。')],
+    reset:[tr('Restore defaults?','恢复默认设置？'),tr('Reset preferences and saved view. Your AMap key will be kept.','重置偏好设置和已保存视野。保留高德密钥。')],
+    restart:[tr('Restart connection service?','重启连接服务？'),tr('Stop playback and restore GPS first. macOS may ask for administrator authorization.','请先停止播放并恢复真实定位。macOS 可能要求管理员授权。')]
+  };
+  byId('confirmTitle').textContent=actions[scope][0];
+  byId('confirmDetail').textContent=actions[scope][1];
+  byId('confirmAction').onclick=async function(){
+    byId('confirmDialog').close();
+    try {
+      var api=window.pywebview.api;
+      message(tr('Working…','正在处理…'));
+      if(scope==='restart') {
+        if(!await api.restart_connection()) {message(tr('Service not restarted. Check permissions or active playback.','未重启，请检查授权或正在运行的模拟。'));return;}
+        refreshDevices();
+      } else {
+        if(scope==='all'||scope==='map'||scope==='reset') clearTimeout(viewTimer);
+        var result=await api.clear_local_data(scope);
+        if(scope==='key'||scope==='all') clearKeyView();
+        if(scope==='logs'||scope==='all') byId('logArea').replaceChildren();
+        if(scope==='search'||scope==='all'||scope==='key') {
+          clearTimeout(_searchTimer);searchEpoch++;byId('searchInput').value='';
+          byId('searchDropdown').replaceChildren();hideDropdown();_searchResults=[];
+        }
+        if(scope==='all'||scope==='map') { delete prefs.viewport;activeLayer.redraw(); }
+        if(scope==='all') { lastFolder=parentFolder='';byId('folderPath').value='';byId('fileEntries').replaceChildren();setGpxPath(''); }
+        if(scope==='reset') {
+          prefs=result;applyLanguage();setCoordFormat(prefs.format);rememberReady=false;
+          goHome();updateTileLayer();rememberReady=true;renderSettings();
+        }
+      }
+      message(tr('Done','已完成'));
+    } catch (_) { failure(); }
+  };
+  byId('confirmDialog').showModal();
+}
+async function saveKey() {
+  var key=byId('amapKeyInput').value.trim();
+  if(!key) {message(tr('Enter a key first.','请先输入密钥。'));return;}
+  try {
+    await window.pywebview.api.save_amap_key(key);
+    setAmapKey(key);byId('amapKeyInput').value='';
+    message(tr('Key saved','密钥已保存'));
+  } catch (_) { failure(); }
+}
+async function testKey() {
+  var key=AMAP_KEY||byId('amapKeyInput').value.trim();
+  if(!key) {message(tr('Enter a key first.','请先输入密钥。'));return;}
+  message(tr('Testing…','正在测试…'));
+  var controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  try {
+    var res=await fetch('https://restapi.amap.com/v3/place/text?keywords=Beijing&offset=1&key='+encodeURIComponent(key),{signal:controller.signal,cache:'no-store'});
+    var data=await res.json();
+    message(data.status==='1'?tr('Key verified','密钥验证成功'):tr('AMap rejected the request.','高德未接受该请求。'));
+  } catch (_) { failure(); } finally { clearTimeout(timer); }
+}
+function clearKeyView() {
+  AMAP_KEY='';byId('keyDisplay').textContent='';byId('amapKeyInput').value='';
+  byId('keyInputView').hidden=false;byId('keySavedView').hidden=true;
+}
 function setAmapKey(key) {
-  AMAP_KEY = key;
-  if (key) {
-    showKeySaved(key);
-  }
+  if(!key)return;
+  AMAP_KEY=key;
+  byId('keyDisplay').textContent=key.length>8?key.slice(0,4)+'****'+key.slice(-4):'****';
+  byId('keyInputView').hidden=true;byId('keySavedView').hidden=false;
 }
 
 // ── Device Management (called from Python) ──
-function updateDeviceList(devices) {
-  var sel = document.getElementById('deviceSelect');
-  sel.innerHTML = '';
-  if (!devices || devices.length === 0) {
-    sel.innerHTML = '<option value="">No device found</option>';
-    document.getElementById('statusDot').className = 'status-dot';
-    document.getElementById('statusText').textContent = 'No device connected';
-    return;
-  }
-  devices.forEach(function(d, i) {
-    var opt = document.createElement('option');
-    opt.value = d.udid;
-    opt.textContent = d.label;
-    sel.appendChild(opt);
-  });
-  document.getElementById('statusDot').className = 'status-dot connected';
-  document.getElementById('statusText').textContent = devices.length + ' device(s) connected';
-  // Update hint with first device
-  var d = devices[0];
-  document.getElementById('coordsHint').textContent = 'Device: ' + d.label;
+var deviceButton = byId('deviceSelect'), deviceList = byId('deviceList');
+function closeDevices() {
+  deviceList.hidden = true;
+  deviceButton.setAttribute('aria-expanded', 'false');
 }
+function toggleDevices() {
+  if (!deviceList.hidden) { closeDevices(); return; }
+  var box = deviceButton.getBoundingClientRect();
+  deviceList.style.left = box.left + 'px';
+  deviceList.style.top = (box.bottom + 4) + 'px';
+  deviceList.style.width = box.width + 'px';
+  deviceList.hidden = false;
+  deviceButton.setAttribute('aria-expanded', 'true');
+  (deviceList.querySelector('[aria-selected=true]') || deviceList.firstElementChild).focus();
+}
+deviceButton.onclick = toggleDevices;
+deviceButton.onkeydown = function(e) {
+  if (e.key === 'ArrowDown') { e.preventDefault(); toggleDevices(); }
+};
+deviceList.onkeydown = function(e) {
+  if (e.key === 'Escape') { closeDevices(); deviceButton.focus(); }
+  if (e.key === 'Tab') closeDevices();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    var next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling;
+    if (next) next.focus();
+  }
+};
+document.addEventListener('pointerdown', function(e) {
+  if (e.target !== deviceButton && !deviceList.contains(e.target)) closeDevices();
+});
+window.addEventListener('resize', closeDevices);
+document.querySelector('.sidebar-content').addEventListener('scroll', closeDevices);
+function updateDeviceList(devices) {
+  closeDevices();
+  deviceList.replaceChildren();
+  var current = devices.find(function(d) { return d.selected; });
+  deviceButton.disabled = !devices.length;
+  deviceButton.textContent = current ? current.label : translate(devices.length ? 'Choose device' : 'No device found');
+  byId('statusDot').className = 'status-dot' + (devices.length ? ' connected' : '');
+  connectedCount=devices.length;displayCount();
+  if (current && !_locationActive) byId('coordsHint').textContent = tr('Device: ','设备：') + current.label;
+  devices.forEach(function(d) {
+    var row = document.createElement('button');
+    row.className = 'choice';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(!!d.selected));
+    row.textContent = d.label;
+    row.onclick = async function() {
+      closeDevices();
+      deviceButton.focus();
+      try {
+        var error = await window.pywebview.api.select_device(d.platform, d.udid);
+        if (error) { showToast(error, 'info'); return; }
+        if (!deviceList.contains(row)) return;
+        devices.forEach(function(other) { other.selected = other === d; });
+        updateDeviceList(devices);
+      } catch (_) { showToast('Unable to select device. Refresh and try again.', 'error'); }
+    };
+    deviceList.appendChild(row);
+  });
+}
+
 
 function setDeviceError(err) {
   document.getElementById('statusDot').className = 'status-dot warning';
@@ -2269,7 +2729,7 @@ function setDeviceError(err) {
 }
 
 function refreshDevices() {
-  document.getElementById('statusText').textContent = 'Scanning...';
+  document.getElementById('statusText').textContent = translate('Scanning...');
   document.getElementById('statusDot').className = 'status-dot pulse';
   logMsg('Scanning for devices...');
   if (window.pywebview && window.pywebview.api) {
@@ -2292,7 +2752,10 @@ function logMsg(msg, type) {
   entry.className = 'log-entry' + (type ? ' ' + type : '');
   var now = new Date();
   var time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
-  entry.innerHTML = '<span class="time">' + time + '</span>' + msg;
+  var stamp = document.createElement('span');
+  stamp.className = 'time';
+  stamp.textContent = time;
+  entry.append(stamp, String(msg));
   area.appendChild(entry);
   area.scrollTop = area.scrollHeight;
 }
@@ -2326,45 +2789,69 @@ document.getElementById('logArea').addEventListener('selectstart', function(e) {
 });
 
 // ── pywebview bridge (preferred) ──
-window.addEventListener('pywebviewready', function() {
-  // pywebview is ready, load initial data
-  if (window.pywebview.api.get_amap_key) {
-    window.pywebview.api.get_amap_key().then(function(key) {
-      if (key) setAmapKey(key);
-    });
-  }
-  if (window.pywebview.api.check_for_update) {
-    window.pywebview.api.check_for_update().then(function(info) {
-      if (info && info.available) {
-        var btn = document.getElementById('updateBtn');
-        btn.hidden = false;
-        btn.title = 'Update to v' + info.version;
-        btn.setAttribute('aria-label', 'Update to v' + info.version);
-        window._fakegpsUpdate = info;
-      }
-    }).catch(function() {});
-  }
-  refreshDevices();
-});
+window.addEventListener('pywebviewready', initialize);
+map.on('moveend', rememberView);
 
-function startUpdate() {
-  var btn = document.getElementById('updateBtn');
-  btn.disabled = true;
-  btn.classList.add('updating');
-  showToast('Downloading update...', 'info');
-  if (window.pywebview && window.pywebview.api && window.pywebview.api.update_app) {
-    window.pywebview.api.update_app().then(function(result) {
-      if (!result || !result.ok) {
-        btn.disabled = false;
-        btn.classList.remove('updating');
-        showToast((result && result.error) || 'Update failed', 'error');
-      }
-    }).catch(function() {
-      btn.disabled = false;
-      btn.classList.remove('updating');
-      showToast('Update failed', 'error');
-    });
+// One request for startup and any manual checks made while it is pending.
+var pendingCheck = null, releaseTag = null, pendingNotice = null;
+function showUpdate(info) {
+  var checking = info.checking, failed = info.failed, newer = info.available;
+  releaseTag = newer ? info.tag : null;
+  byId('updateTitle').textContent = checking ? 'Checking for updates…' : failed ?
+    'Could not check for updates' : newer ? 'Update available' : 'No updates available';
+  byId('updateDetail').textContent = checking ? 'Contacting GitHub Releases…' :
+    failed ? 'Check your connection and try again, or visit GitHub Releases.' :
+    newer ? 'FakeGPS v' + info.current + ' → v' + info.version :
+    'You’re using FakeGPS v' + info.current + '. There is no newer stable release.';
+  byId('releaseNotes').textContent = info.notes || '';
+  byId('releaseNotes').hidden = !newer || !info.notes;
+  byId('releaseError').textContent = '';
+  byId('releasePage').hidden = !newer && !failed;
+  byId('releasePage').textContent = newer ? 'View release & download' : 'GitHub Releases';
+  byId('releasePage').className = newer ? 'btn btn-primary' : 'subtle';
+  byId('retryUpdate').hidden = !failed;
+  byId('dismissUpdate').textContent = newer ? 'Later' : 'Close';
+  ['updateTitle','updateDetail','releasePage','dismissUpdate','retryUpdate'].forEach(id=>{
+    byId(id).textContent=translate(byId(id).textContent);
+  });
+  if(zh() && !checking && !failed && !newer) byId('updateDetail').textContent='当前为 FakeGPS v'+info.current+'，没有更高的正式版本。';
+  if (!byId('updateDialog').open) byId('updateDialog').showModal();
+}
+function dismissUpdate() {
+  if (pendingCheck) pendingCheck.dismissed = true;
+  byId('updateDialog').close();
+}
+byId('updateDialog').oncancel = function(e) { e.preventDefault(); dismissUpdate(); };
+async function openRelease() {
+  try {
+    if (await window.pywebview.api.open_release(releaseTag)) { dismissUpdate(); return; }
+  } catch (_) {}
+  byId('releaseError').textContent = translate('Unable to open your browser. Please try again.');
+}
+async function checkUpdates(manual) {
+  if (manual) {
+    pendingNotice = null;
+    showUpdate({checking: true});
   }
+  if (pendingCheck) {
+    if (manual) { pendingCheck.manual = true; pendingCheck.dismissed = false; }
+    return;
+  }
+  var request = pendingCheck = {manual: manual, dismissed: false};
+  var info;
+  try { info = await window.pywebview.api.check_for_update(); }
+  catch (_) { info = {failed: true}; }
+  pendingCheck = null;
+  updateVersion = info.available ? info.version : '';
+  byId('settingsBtn').classList.toggle('available', !!updateVersion);
+  var button = byId('updateBtn');
+  if (button) {
+    button.classList.toggle('available', !!updateVersion);
+    button.textContent = updateVersion ? 'v' + updateVersion : tr('Check for updates','检查更新');
+  }
+  if (request.dismissed || (!request.manual && !info.available)) return;
+  if (byId('trackPicker').open || byId('confirmDialog').open) pendingNotice = info;
+  else showUpdate(info);
 }
 
 // The legacy document.title bridge is gone: no Python side ever read the

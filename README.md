@@ -14,8 +14,9 @@
 - **虚拟定位**：将 iPhone 定位修改到世界上任意位置
 - **简约 GUI**：基于 pywebview 的黑白地图界面，高德瓦片 + Leaflet 渲染
 - **地点搜索**：高德 API 关键词搜索，下拉框选结果
-- **GPX 轨迹**：支持轨迹、路线和航点。相邻点有时间戳时按时间差播放，缺失或倒序时按 5 km/h 估算。进度显示已处理的点数。播放完成后保留终点，点击恢复真实定位即可结束模拟。
+- **GPX 轨迹**：支持轨迹、路线和航点。优先使用相邻点的时间差，时间缺失或倒序时使用轨迹点记录的速度（米/秒）。两者都不可用时才按备用速度估算，默认 5 km/h。播放完成后默认保持终点，也可选择自动恢复定位。
 - **坐标转换**：自动 GCJ-02（高德）→ WGS-84（GPS）偏移
+- **检查更新**：启动时自动检查 GitHub Releases。可在「设置 → 通用」关闭启动检查或手动检查。仅提示更高的正式版本，查看说明后可前往对应发布页下载，不会自动安装。
 - **一键恢复**：停止模拟定位。请保持 USB 连接，等停止命令发送后再拔线。地图可能暂时显示上次位置，收到新定位后才会更新。
 - **安卓支持**：Android 12+ 同样免安装，通过 adb 的 test provider 注入（手机上不装任何 App）
 - **跨平台**：macOS（WebKit）+ Windows（Edge WebView2）
@@ -72,11 +73,11 @@ python run_gui.py
 
 ## 使用方式
 
-> **先配置高德 AMap API Key（地点搜索必需）**
+> **配置高德 API Key（仅高德地点搜索需要）**
 >
 > 1. 打开 [高德开放平台控制台](https://console.amap.com/dev/key/app) 并注册/登录。
 > 2. 创建应用，添加 **Web 服务** Key，复制 Key。
-> 3. 打开 FakeGPS，在右侧 **AMap API Key** 输入并保存。
+> 3. 点击右上角齿轮，进入「地图与搜索」，输入高德密钥并保存。
 >
 > 没有 Key 仍可直接点击地图或输入经纬度进行定位。
 
@@ -105,13 +106,23 @@ python run_gui.py
 | tokyo | 35.6586, 139.7454 | 东京塔 |
 | london | 51.5074, -0.1278 | 伦敦大本钟 |
 
+## 设置
+
+点击右上角齿轮，或在 Mac 上按 Command + 逗号。界面采用深色主题，可选跟随系统语言、简体中文或 English。
+
+- **通用**：启动时检查正式版本、退出时尝试恢复 iPhone 定位、记住地图位置和缩放级别。
+- **地图与搜索**：选择自动、高德或全球底图，设置坐标格式、初始城市和高德密钥。自动模式在全球视野使用全球地图，放大后根据当前位置切换。
+- **GPX 播放**：设置备用速度、播放结束动作和地图跟随。使用应用内文件浏览器选择轨迹，也可以输入完整路径。
+- **数据与维护**：清理前会显示确认框。清除所有缓存会移除保存的高德密钥、地图缓存、已保存视野、当前搜索、GPX 路径及应用日志。保留偏好设置、GPX 原文件和手机配对。恢复默认设置会保留密钥。
+- **关于**：查看版本、发布说明及项目链接。
+
 ## 搜索配置
 
 搜索功能使用高德 API，需要配置 Key：
 
 1. 访问 https://console.amap.com/dev/key/app 注册账号
 2. 创建应用，获取 **Web 服务** API Key
-3. 在 GUI 右侧面板 "AMap API Key" 区域输入 Key 并保存
+3. 在「设置 → 地图与搜索」中输入 Key，点击「测试」验证后保存
 
 没有 Key 也可以手动输入坐标或点击地图定位。
 
@@ -190,11 +201,12 @@ FakeGPS is a cross-platform utility for setting a temporary virtual GPS location
 ### Highlights
 
 - Set a location by clicking the map, searching a place, or entering coordinates
-- Play GPX tracks, routes and waypoints using timestamps, with a 5 km/h fallback for missing or reversed times. The final point stays active until you restore real GPS or change locations.
+- Play GPX tracks, routes and waypoints using timestamps first, then recorded speed. Set a fallback speed (default 5 km/h) and choose whether to hold the endpoint or restore GPS.
 - Convert between AMap GCJ-02 coordinates and GPS WGS-84 automatically
 - Restore the iPhone's real location at any time
+- Check GitHub Releases at startup or use **Settings → General → Check for updates**. Review the notes and open the newer stable release to download it manually.
 - Android 12+ supported with nothing installed on the phone (injected over adb)
-- Simple GUI with an interactive map
+- Open Settings with the gear button or Command + comma on macOS. Choose English, Simplified Chinese or the system language. Configure your AMap key under **Map & search**.
 
 ### Download
 

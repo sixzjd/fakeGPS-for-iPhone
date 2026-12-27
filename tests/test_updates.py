@@ -1,0 +1,97 @@
+"""Offline release policy, file browser and device-routing tests."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from fakegps import updates
+from fakegps.gui import API
+
+
+class ReleaseTests(TestCase):
+    def test_numeric_versions_and_notes(self):
+        result = updates.release_info({"tag_name": "v6.10.0", "body":
+            "## Changes\r\n- **Maps** [link](https://example.org) ![img](https://example.org/a)"}, "6.9.9")
+        self.assertTrue(result["available"])
+        self.assertEqual(result["notes"], "Changes\n• Maps link")
+        for tag in ("6.9.9", "v6.8.10"):
+            self.assertFalse(updates.release_info({"tag_name": tag}, "6.9.9")["available"])
+
+    def test_ignore_unpublished(self):
+        for flag in ("draft", "prerelease"):
+            self.assertFalse(updates.release_info({"tag_name": "v9.0.0", flag: True}, "6.2.5")["available"])
+
+    def test_invalid_tags(self):
+        for tag in ("v6.3.0-beta", "vv6.3.0", "v6.3", "v6.3.0/other", None):
+            with self.assertRaises(ValueError):
+                updates.release_info({"tag_name": tag}, "6.2.5")
+
+    def test_failure_is_not_up_to_date(self):
+        with patch.object(updates.urllib.request, "build_opener") as build:
+            build.return_value.open.side_effect = TimeoutError()
+            self.assertTrue(API().check_for_update()["failed"])
+            request = build.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, "https://api.github.com/repos/sixzjd/fakeGPS-for-iPhone/releases/latest")
+
+    def test_fixed_release_links(self):
+        with patch.object(updates.webbrowser, "open") as launch:
+            API().open_release("v6.3.0")
+            launch.assert_called_once_with("https://github.com/sixzjd/fakeGPS-for-iPhone/releases/tag/v6.3.0", new=2)
+            with self.assertRaises(ValueError):
+                API().open_release("https://example.org")
+            launch.assert_called_once()
+
+
+class PickerTests(TestCase):
+    def test_settings_keep_key_until_explicit_clear(self):
+        from fakegps import settings
+        with TemporaryDirectory() as tmp, patch.object(settings, "CONFIG", Path(tmp) / "config.json"), \
+                patch.object(settings, "clear_browser_cache", return_value=True), \
+                patch("fakegps.gui.app_log_path", return_value=str(Path(tmp) / "log")):
+            api = API()
+            api.save_amap_key("example")
+            self.assertFalse(api.save_preference("language", "unknown"))
+            self.assertFalse(api.save_preference("fallbackSpeed", -1))
+            self.assertTrue(api.save_preference("language", "zh"))
+            api.clear_local_data("reset")
+            self.assertEqual(api.get_amap_key(), "example")
+            self.assertEqual(api.get_preferences()["language"], "system")
+            api.save_preference("language", "en")
+            api.save_preference("viewport", [31,121,15])
+            api.clear_local_data("all")
+            self.assertFalse(api.get_amap_key())
+            self.assertNotIn("viewport", api.get_preferences())
+            self.assertEqual(api.get_preferences()["language"], "en")
+
+    def test_tracks_and_folders(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "folder").mkdir()
+            for name in ("a.GPX", "a.txt", ".hidden.gpx"):
+                (root / name).touch()
+            api = API()
+            listing = api.browse_gpx(tmp)
+            self.assertEqual(listing["folders"], ["folder"])
+            self.assertEqual(listing["tracks"], ["a.GPX"])
+            self.assertEqual(api.browse_gpx(str(root / "a.GPX"))["file"], str(root.resolve() / "a.GPX"))
+            self.assertIn("error", api.browse_gpx(str(root / "a.txt")))
+            self.assertIn("error", api.browse_gpx(str(root / "missing")))
+
+    def test_device_selection_is_bound(self):
+        api = API()
+        api._devices = {("android", "second"), ("ios", "phone")}
+        self.assertTrue(api.select_device("ios", "unknown"))
+        self.assertFalse(api.select_device("ios", "phone"))
+        self.assertEqual(api._ios_serial(), "phone")
+        self.assertIsNone(api._open_android_session())
+        api._active_sim = {"ios_major": 27}
+        self.assertTrue(api.select_device("android", "second"))
+        api._active_sim = None
+        self.assertFalse(api.select_device("android", "second"))
+        adb = Mock()
+        api._scan_android = lambda: (adb, [Mock(serial="first"), Mock(serial="second")], "")
+        api._android_teardown_target()
+        adb.for_device.assert_called_once_with("second")
+        api._scan_android = lambda: (adb, [Mock(serial="first")], "")
+        with self.assertRaises(ConnectionError):
+            api._open_android_session()

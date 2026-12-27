@@ -17,6 +17,21 @@ def haversine_m(lat1, lon1, lat2, lon2):
     return R * 2 * math.asin(min(1.0, math.sqrt(a)))
 
 
+def _point_speed(pt):
+    # GPX 1.0 and Garmin TrackPointExtension v2 express speed in metres/sec.
+    for path in ("{*}speed", "{*}extensions/{*}speed",
+                 "{*}extensions/{*}TrackPointExtension/{*}speed"):
+        raw = pt.findtext(path)
+        if raw:
+            try:
+                value = float(raw)
+            except ValueError:
+                continue
+            if math.isfinite(value) and value > 0:
+                return value
+    return None
+
+
 def _segments(filepath):
     root = ET.parse(Path(filepath).expanduser()).getroot()
     for container, tag in [("./{*}trk/{*}trkseg", "trkpt"), ("./{*}rte", "rtept"), (".", "wpt")]:
@@ -30,7 +45,7 @@ def _segments(filepath):
                     raise ValueError("Missing or invalid GPX coordinates")
                 elevation = float(pt.findtext("{*}ele") or 0)
                 timestamp = (pt.findtext("{*}time") or "").strip()
-                points.append((lat, lon, elevation, timestamp))
+                points.append((lat, lon, elevation, timestamp, _point_speed(pt)))
             if points:
                 found = True
                 yield points
@@ -40,7 +55,7 @@ def _segments(filepath):
 
 def parse_gpx(filepath):
     """Return (latitude, longitude, elevation, time string) tuples."""
-    return [point for segment in _segments(filepath) for point in segment]
+    return [point[:4] for segment in _segments(filepath) for point in segment]
 
 
 def playback_points(filepath, speed_kmh):
@@ -48,8 +63,8 @@ def playback_points(filepath, speed_kmh):
     speed = float(speed_kmh) / 3.6
     plan = []
     for segment in _segments(filepath):
-        previous = previous_time = None
-        for lat, lon, _, stamp in segment:
+        previous = previous_time = previous_speed = None
+        for lat, lon, _, stamp, recorded in segment:
             when = datetime.fromisoformat(stamp) if stamp else None
             if when and when.tzinfo is None:
                 when = when.replace(tzinfo=timezone.utc)
@@ -58,11 +73,12 @@ def playback_points(filepath, speed_kmh):
                 if when and previous_time and when >= previous_time:
                     delay = (when - previous_time).total_seconds()
                 else:
-                    if not math.isfinite(speed) or speed <= 0:
+                    pace = recorded or previous_speed or speed
+                    if not math.isfinite(pace) or pace <= 0:
                         raise ValueError("GPX playback speed must be positive")
-                    delay = haversine_m(*previous, lat, lon) / speed
+                    delay = haversine_m(*previous, lat, lon) / pace
             plan.append((lat, lon, delay))
-            previous, previous_time = (lat, lon), when
+            previous, previous_time, previous_speed = (lat, lon), when, recorded
     if not plan:
         raise ValueError("GPX file contains no track, route or waypoint coordinates")
     return plan

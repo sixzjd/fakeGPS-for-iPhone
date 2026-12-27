@@ -50,6 +50,8 @@ jobs:
         # iOS 16 and below mount the developer image over one shared event
         # loop; concurrent mounts broke the transport in the field.
         run: python tests/test_core_mount.py
+      - name: Test release checks and embedded pickers
+        run: python -m unittest discover -s tests -p test_updates.py
       - name: Test GPX timing, cancellation and retry
         run: python -m unittest discover -s tests -p test_gpx.py
       - name: Fetch platform-tools for bundling
@@ -133,6 +135,8 @@ jobs:
         run: python tests/test_android_adb.py
       - name: Verify serialised developer-image mount
         run: python tests/test_core_mount.py
+      - name: Test release checks and embedded pickers
+        run: python -m unittest discover -s tests -p test_updates.py
       - name: Test GPX timing, cancellation and retry
         run: python -m unittest discover -s tests -p test_gpx.py
       - name: Fetch platform-tools for bundling

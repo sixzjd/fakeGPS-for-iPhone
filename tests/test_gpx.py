@@ -31,6 +31,19 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(points[2][2], 111.195, places=2)
         self.assertEqual(points[3][2], 0)
 
+    def test_speed_metadata_and_timestamp_priority(self):
+        self.write("""<trk><trkseg>
+            <trkpt lat="0" lon="0"><time>2026-01-01T00:00:00Z</time></trkpt>
+            <trkpt lat="0" lon="0.001"><time>2026-01-01T00:00:03Z</time><speed>1</speed></trkpt>
+            <trkpt lat="0" lon="0.002"><extensions><TrackPointExtension>
+            <speed>5</speed></TrackPointExtension></extensions></trkpt>
+            <trkpt lat="0" lon="0.003"><speed>10</speed></trkpt>
+            </trkseg></trk>""")
+        plan = playback_points(self.path, 3.6)
+        self.assertEqual(plan[1][2], 3)
+        self.assertAlmostEqual(plan[2][2], 22.239, places=2)
+        self.assertAlmostEqual(plan[3][2], 11.1195, places=2)
+
     def test_invalid_point_fails_before_playback(self):
         self.write('<wpt lat="1" lon="2"/><wpt lat="nan" lon="3"/>')
         with self.assertRaises(ValueError):
