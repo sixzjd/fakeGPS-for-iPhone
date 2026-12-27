@@ -2169,29 +2169,27 @@ function playGpx() {
   document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Stop';
   document.getElementById('gpxProgress').classList.add('visible');
   document.getElementById('gpxProgressBar').style.width = '0%';
-  // Simulate progress (real progress not available from pymobiledevice3)
-  var _gpxTimer = setInterval(function() {
-    var bar = document.getElementById('gpxProgressBar');
-    var w = parseFloat(bar.style.width) || 0;
-    if (w < 90) bar.style.width = (w + 2) + '%';
-  }, 500);
-  window._gpxTimer = _gpxTimer;
-  logMsg('Playing GPX: ' + path + ' (speed from GPX timestamps, or default 5 km/h)');
   if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.play_gpx(path);
+    window.pywebview.api.play_gpx(path).catch(function() { gpxFinished('failed'); });
+  } else {
+    gpxFinished('failed');
   }
 }
 
-function gpxFinished() {
+function gpxProgress(index, total) {
+  if (!window._gpxPlaying) return;
+  document.getElementById('gpxProgressBar').style.width = (100 * index / total) + '%';
+  document.getElementById('playGpxBtn').textContent = 'Stop · ' + index + ' / ' + total;
+}
+
+function gpxFinished(outcome) {
   window._gpxPlaying = false;
-  if (window._gpxTimer) { clearInterval(window._gpxTimer); window._gpxTimer = null; }
   document.getElementById('playGpxBtn').innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play GPX';
-  document.getElementById('gpxProgressBar').style.width = '100%';
-  setTimeout(function() {
-    document.getElementById('gpxProgress').classList.remove('visible');
-    document.getElementById('gpxProgressBar').style.width = '0%';
-  }, 1000);
-  logMsg('GPX playback finished.', 'success');
+  document.getElementById('gpxProgress').classList.remove('visible');
+  document.getElementById('gpxProgressBar').style.width = '0%';
+  if (outcome === 'finished') logMsg('GPX playback finished.', 'success');
+  else if (outcome === 'stopped') logMsg('GPX playback stopped.', 'info');
+  else showToast('GPX playback failed. Check the log.', 'error');
 }
 
 // ── AMap Key ──

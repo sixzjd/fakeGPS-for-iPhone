@@ -298,6 +298,7 @@ class API:
         self._active_sim = None
         self._gpx_future = None
         self._gpx_cancel = None
+        self._gpx_thread = None
         self._scanning = False
         self._banner_logged = False
         self._op_lock = threading.Lock()
@@ -455,6 +456,7 @@ class API:
         """
         if self._active_sim is not session:
             return
+        self.stop_gpx()
         self._log(f"Android mock stopped: {message}", "error")
         self._js(_js_call("showToast", "Mock stopped — see the log", "error"))
         self._js("locationFailed()")
@@ -596,6 +598,11 @@ class API:
                      "this click was ignored', 'info')")
             return
 
+        if self._gpx_cancel is not None:
+            self._release()
+            self._js("showToast('Stop GPX playback before setting a point.', 'info')")
+            return
+
         # Clean up previous simulation if any
         self._cleanup_active_sim()
 
@@ -661,8 +668,7 @@ class API:
             from . import android
             try:
                 self._js("document.getElementById('coordsHint').textContent = 'Stopping simulation...'")
-                if self._gpx_cancel is not None or self._gpx_future is not None:
-                    self.stop_gpx()
+                self._stop_and_wait_for_gpx()
                 session = self._is_android_session()
                 # Clean up active simulation first; a running MockSession
                 # tears its own providers down there, so only the no-session
@@ -736,82 +742,79 @@ class API:
         threading.Thread(target=_worker, daemon=True).start()
 
     def play_gpx(self, path, speed_kmh=5.0):
-        """Play a GPX file trajectory on the device."""
+        """Register cancellation before scanning, including for an immediate Stop."""
+        import concurrent.futures
         from . import android
         from .core import play_gpx_file, run_async_cancellable
 
-        def _android_worker(session, cancel):
-            self._gpx_cancel = cancel
-            self._active_sim = session
-            session.on_die = (lambda message, s=session:
-                              self._android_died(s, message))
-            try:
-                if not session.alive:
-                    session.begin()
-                self._log(f"Playing GPX on {session.label}: {path}")
-                finished = android.play_gpx(session, path, speed_kmh, cancel=cancel)
-                self._js("gpxFinished()")
-                if finished:
-                    self._log("GPX playback finished.", "success")
-                else:
-                    self._log("GPX playback stopped.", "success")
-            except Exception as e:
-                _dump_traceback("play_gpx")
-                self._log(f"GPX error: {_describe_error(e)}", "error")
-                self._js("gpxFinished()")
-            finally:
-                self._gpx_cancel = None
+        cancel = threading.Event()
+
+        def progress(index, total):
+            if not cancel.is_set():
+                self._js(_js_call("gpxProgress", index, total))
 
         def _worker():
-            import concurrent.futures
-            session = self._is_android_session()
-            cancel = threading.Event()
-            if session is None:
-                try:
-                    session = self._open_android_session()
-                except android.AndroidError as e:
-                    self._log(f"GPX error: {e}", "error")
-                    self._js(_js_call("showToast", f"Failed: {e}", "error"))
-                    self._js("gpxFinished()")
-                    return
-            if session is not None:
-                # The frontend never sends speed_kmh (play_gpx is called with
-                # the path only), so Android pacing always uses the default.
-                _android_worker(session, cancel)
-                return
-
-            future = run_async_cancellable(play_gpx_file(path))
-            self._gpx_future = future
+            outcome = "stopped"
             try:
-                self._log(f"Playing GPX: {path} @ default speed")
-                future.result()
-                self._js("gpxFinished()")
-                self._log("GPX playback finished.", "success")
+                session = self._is_android_session() or self._open_android_session()
+                if cancel.is_set():
+                    return
+                self._log(f"Playing GPX: {path}")
+                if session is not None:
+                    self._active_sim = session
+                    session.on_die = lambda message: self._android_died(session, message)
+                    if not session.alive:
+                        session.begin()
+                    android.play_gpx(session, path, speed_kmh, cancel=cancel, progress=progress)
+                else:
+                    self._cleanup_active_sim()
+                    if cancel.is_set():
+                        return
+                    future = run_async_cancellable(
+                        play_gpx_file(path, speed_kmh=speed_kmh, progress=progress))
+                    self._gpx_future = future
+                    if cancel.is_set():
+                        future.cancel()
+                    future.result()
+                if not cancel.is_set():
+                    outcome = "finished"
             except concurrent.futures.CancelledError:
-                self._js("gpxFinished()")
-                self._log("GPX playback stopped.", "success")
-            except Exception as e:
+                pass
+            except Exception as exc:
+                outcome = "failed"
                 _dump_traceback("play_gpx")
-                err = _describe_error(e)
-                self._log(f"GPX error: {err}", "error")
-                self._js("gpxFinished()")
+                self._log(f"GPX error: {_describe_error(exc)}", "error")
             finally:
-                if self._gpx_future is future:
-                    self._gpx_future = None
+                self._gpx_future = None
+                self._gpx_cancel = None
+                self._js(_js_call("gpxFinished", outcome))
 
-        threading.Thread(target=_worker, daemon=True).start()
+        with self._op_lock:
+            if self._gpx_cancel is not None:
+                return
+            if self._active_op is None:
+                self._gpx_cancel = cancel
+                self._gpx_thread = threading.Thread(target=_worker, daemon=True)
+                self._gpx_thread.start()
+                return
+        self._log("Device busy. Retry GPX after the current operation.", "warn")
+        self._js("gpxFinished('failed')")
 
     def stop_gpx(self):
-        """Cancel an active GPX playback immediately."""
         cancel = self._gpx_cancel
         if cancel is not None:
             cancel.set()
-            return
         future = self._gpx_future
-        if future and not future.done():
+        if future is not None:
             future.cancel()
-        else:
-            self._js("gpxFinished()")
+
+    def _stop_and_wait_for_gpx(self):
+        self.stop_gpx()
+        worker = self._gpx_thread
+        if worker and worker.is_alive():
+            worker.join(timeout=15)
+            if worker.is_alive():
+                raise TimeoutError("GPX is still stopping. Retry restore.")
 
     # ── AMap Key ──
 
@@ -1034,6 +1037,7 @@ def main():
 
     def on_closed():
         # Cleanup active simulation and restore real GPS on close
+        api.stop_gpx()
         api._cleanup_active_sim()
         try:
             from .core import clear_location, run_async

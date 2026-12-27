@@ -364,7 +364,7 @@ def test_adb_discovery(h):
 
 
 def test_gpx_pacing(h):
-    """play_gpx feeds the injection thread; <time> tags are ignored on Android."""
+    """Use distance pacing when only one endpoint has a timestamp."""
 
     gpx = Path(h.tmp) / "track.gpx"
     gpx.write_text(

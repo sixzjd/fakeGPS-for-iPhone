@@ -28,7 +28,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-from .gpx import haversine_m, parse_gpx
+from .gpx import playback_points
 
 # See the module docstring: mocking only gps lets real fixes leak through
 # fused location.
@@ -412,31 +412,16 @@ def open_session(adb, serial, name=""):
     return MockSession(device_adb, name=name, release=release, api=api)
 
 
-def play_gpx(session, filepath, speed_kmh=5.0, cancel=None):
-    """Walk a GPX track, handing each point to a running MockSession.
-
-    ``<time>`` tags are ignored: unlike iOS there is no timestamped playback to
-    delegate to, so pacing is always distance / speed.  Returns False when
-    *cancel* fired before the track finished.
-    """
-    points = parse_gpx(filepath)
-    if not points:
-        raise ValueError(f"GPX file contains no track points: {filepath}")
-    speed_ms = float(speed_kmh) * 1000.0 / 3600.0
-    if speed_ms <= 0:
-        raise ValueError("GPX playback speed must be greater than 0 km/h")
-
-    for index, (latitude, longitude, _elevation, _time) in enumerate(points):
-        if cancel is not None and cancel.is_set():
-            return False
-        if index:
-            previous = points[index - 1]
-            delay = haversine_m(previous[0], previous[1], latitude, longitude) / speed_ms
-            if delay > 0:
-                if cancel is not None:
-                    if cancel.wait(delay):
-                        return False
-                else:
-                    time.sleep(delay)
+def play_gpx(session, filepath, speed_kmh=5.0, cancel=None, progress=None):
+    """Feed scheduled fixes to the active mock session until stopped."""
+    points = playback_points(filepath, speed_kmh)
+    for index, (latitude, longitude, delay) in enumerate(points, 1):
+        if cancel is not None:
+            if cancel.wait(delay):
+                return False
+        elif delay:
+            time.sleep(delay)
         session.set(latitude, longitude)
+        if progress:
+            progress(index, len(points))
     return True

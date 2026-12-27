@@ -50,6 +50,8 @@ jobs:
         # iOS 16 and below mount the developer image over one shared event
         # loop; concurrent mounts broke the transport in the field.
         run: python tests/test_core_mount.py
+      - name: Test GPX timing, cancellation and retry
+        run: python -m unittest discover -s tests -p test_gpx.py
       - name: Fetch platform-tools for bundling
         # Android support is driven entirely through adb and users do not have
         # an Android SDK, so adb ships inside the app.  Google's download is
@@ -75,9 +77,12 @@ jobs:
       - name: Test macOS DMG and app startup
         run: |
           test -x dist/FakeGPS.app/Contents/MacOS/FakeGPS
+          hdiutil verify dist/FakeGPS-macOS.dmg
           mkdir -p "$RUNNER_TEMP/fakegps-dmg"
           hdiutil attach dist/FakeGPS-macOS.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/fakegps-dmg"
           test -d "$RUNNER_TEMP/fakegps-dmg/FakeGPS.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/fakegps-dmg/FakeGPS.app"
+          "$RUNNER_TEMP/fakegps-dmg/FakeGPS.app/Contents/MacOS/FakeGPS" --selftest
           open "$RUNNER_TEMP/fakegps-dmg/FakeGPS.app"
           app_pid=""
           for i in {1..10}; do
@@ -106,6 +111,7 @@ jobs:
           path: candidate/
           if-no-files-found: error
           overwrite: true
+          retention-days: 14
 
   build-windows:
     needs: version
@@ -127,6 +133,8 @@ jobs:
         run: python tests/test_android_adb.py
       - name: Verify serialised developer-image mount
         run: python tests/test_core_mount.py
+      - name: Test GPX timing, cancellation and retry
+        run: python -m unittest discover -s tests -p test_gpx.py
       - name: Fetch platform-tools for bundling
         # adb.exe needs AdbWinApi.dll / AdbWinUsbApi.dll beside it; the spec
         # copies all three into the bundle and --selftest fails the build if the
@@ -218,6 +226,7 @@ jobs:
           path: candidate/
           if-no-files-found: error
           overwrite: true
+          retention-days: 14
 
   draft:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
