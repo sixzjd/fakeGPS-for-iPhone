@@ -1629,6 +1629,7 @@ html[data-platform="darwin"] .location-badge { top: 80px; }
               </svg>
             </button>
           </div>
+          <div id="deviceHint" role="status" hidden style="font-size:12px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere;margin-top:6px"></div>
           <div class="device-status" id="deviceStatus">
             <span class="status-dot" id="statusDot"></span>
             <span id="statusText">No device connected</span>
@@ -1812,7 +1813,8 @@ function updateCoordsDisplay() {
   }
 }
 
-function showLocationActive(lat, lng, follow=true) {
+function showLocationActive(lat, lng, follow=true, status="Location active") {
+  delete byId('coordsHint').dataset.waiting;
   _locationActive = true;
   var badge = document.getElementById('locationBadge');
   var badgeCoords = document.getElementById('badgeCoords');
@@ -1826,10 +1828,11 @@ function showLocationActive(lat, lng, follow=true) {
   if (marker) map.removeLayer(marker);
   marker = L.marker(gcj, {icon: markerIcon}).addTo(map);
   if (follow) map.flyTo(gcj, Math.max(map.getZoom(), 15), {duration: 0.8});
-  document.getElementById('coordsHint').textContent = translate('Location active');
+  byId('coordsHint').textContent = (deviceButton.dataset.name ? deviceButton.dataset.name + ' · ' : '') + translate(status);
 }
 
 function locationFailed() {
+  delete byId('coordsHint').dataset.waiting;
   // Called from Python when the spoof could not be applied: roll the UI
   // back so it never claims a location that is not active.
   hideLocationActive();
@@ -1968,7 +1971,28 @@ map.on('click', function(e) {
 });
 
 // ── Actions ──
+function requireDevice() {
+  if (deviceButton.dataset.ready !== 'no') return true;
+  showToast(deviceButton.disabled ? translate('No device found') : translate('Choose device'), 'info');
+  if (!deviceButton.disabled) {
+    deviceButton.scrollIntoView({block:'nearest'});
+    if (deviceList.hidden) toggleDevices();
+  }
+  return false;
+}
+function waitingForAndroid(name) {
+  byId('coordsHint').dataset.waiting = '1';
+  hideLocationActive();
+  byId('coordsHint').textContent = name + tr(' disconnected. Reconnecting for 45 s. Restore cancels.',
+    ' 已断开，45 秒内自动恢复，点击“恢复真实定位”取消等待');
+}
+function resumeCancelled() {
+  delete byId('coordsHint').dataset.waiting;
+  hideLocationActive();
+  byId('coordsHint').textContent = tr('Automatic reconnect cancelled.', '已取消自动恢复定位。');
+}
 function applyLocation() {
+  if (!requireDevice()) return;
   if (selectedLat === null) return;
   document.title = 'SET:' + selectedLat + ',' + selectedLng;
   document.getElementById('coordsHint').textContent = translate('Setting location...');
@@ -2273,6 +2297,7 @@ var BUILTIN_PLACES = [
     btn.className = 'place-btn';
     btn.innerHTML = '<span class="place-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + p.ic + '</svg></span>' + p.label;
     btn.onclick = function() {
+      if (!requireDevice()) return;
       // Places store WGS-84 coords for GPS spoofing
       selectedLat = p.lat; selectedLng = p.lng;
       updateCoordsDisplay();
@@ -2366,6 +2391,7 @@ function playGpx() {
     if (window.pywebview && window.pywebview.api) window.pywebview.api.stop_gpx();
     return;
   }
+  if (!requireDevice()) return;
   var path = document.getElementById('gpxPath').value;
   if (!path) { showToast('Please select a GPX file first', 'error'); return; }
   window._gpxPlaying = true;
@@ -2424,7 +2450,10 @@ var labels={
   'No device connected':'未连接设备','Choose device':'选择设备','No device found':'未找到设备',
   'Loading…':'正在加载…','No folders or GPX files here.':'此处没有文件夹或 GPX 文件。',
   'Choose a .gpx file.':'请选择 .gpx 文件。','Cannot open this path. Check the path and access permissions.':'无法打开，请检查路径及访问权限。',
-  'Stop playback and restore real GPS before switching devices.':'切换设备前请先停止播放并恢复真实定位。',
+  'Stop GPX playback before switching devices.':'切换设备前请先停止 GPX 播放',
+  'Wait for the current operation to finish.':'请等待当前操作完成',
+  'Android confirmed mock coordinates':'系统已确认模拟坐标，请在应用内核对',
+  'Coordinates sent. Android readback unavailable':'已发送坐标，无法读取系统定位',
   'Refresh devices and try again.':'请刷新设备后重试。','Location set!':'定位已设置','Location active':'模拟定位中',
   'Stop command sent. Wait for a fresh location in Maps.':'已发送停止指令，请等待手机地图刷新。',
   'Simulation stopped. Check Maps for a fresh location.':'模拟已停止，请在手机地图中确认最新位置。',
@@ -2442,11 +2471,22 @@ var labels={
   'Retry':'重试','Later':'稍后再说','View release & download':'前往发布页下载','GitHub Releases':'查看发布页',
   'Unable to open your browser. Please try again.':'无法打开浏览器，请重试。'
 };
-function translate(text) { return zh() && Object.prototype.hasOwnProperty.call(labels,text) ? labels[text] : text; }
+// Format displayed prompts only. Keep translation keys and diagnostic files intact.
+function promptText(text) {
+  return typeof text === 'string' ? text.replace(/(?:。|(?<!\.)\.)(?=[ \t]*\r?$)/gm, '').replace(/。(?=\S)/g, '，') : text;
+}
+function translate(text) {
+  return promptText(zh() && Object.prototype.hasOwnProperty.call(labels,text) ? labels[text] : text);
+}
 function applyLanguage() {
+  showDeviceHint(byId('deviceHint').dataset.note || '');
   byId('coordsDisplay').title = tr('Double-click to edit coordinates','双击输入坐标');
   document.documentElement.lang=tr('en','zh-CN');
   var reverse=Object.fromEntries(Object.entries(labels).map(([en,cn])=>[cn,en]));
+  for (const [en, cn] of Object.entries(labels)) {
+    reverse[promptText(en)] = en;
+    reverse[promptText(cn)] = en;
+  }
   function localized(s) { return translate(Object.prototype.hasOwnProperty.call(reverse,s)?reverse[s]:s); }
   document.querySelectorAll('.section-label,.app button:not(.place-btn),#coordsDisplay,#coordsHint,#statusText,#settingsTitle,#mapsPanel strong,#mapsPanel button,.key-status,#trackPicker h2,#trackPicker p,#fileEntries:empty,#trackPicker button:not(.choice),#confirmDialog button,#retryUpdate').forEach(el=>{
     el.childNodes.forEach(n=>{ if(n.nodeType===3 && n.textContent.trim()) n.textContent=n.textContent.replace(n.textContent.trim(),localized(n.textContent.trim())); });
@@ -2470,8 +2510,8 @@ function displayCount() {
 var currentPanel = 'general', viewTimer, rememberReady = false, updateVersion = '';
 var cities = {beijing:[39.9073,116.391215], shanghai:[31.240807,121.485998], guangzhou:[23.109,113.319111]};
 function zh() { return prefs.language === 'zh' || (prefs.language === 'system' && /^zh/i.test(navigator.language)); }
-function tr(en, cn) { return zh() ? cn : en; }
-function message(text) { byId('settingsMessage').textContent = text; }
+function tr(en, cn) { return promptText(zh() ? cn : en); }
+function message(text) { byId('settingsMessage').textContent = promptText(text); }
 function failure() { message(tr('Action failed. Please retry.', '操作失败，请重试。')); }
 function makeButton(text, action, cls) {
   var b = document.createElement('button');
@@ -2749,32 +2789,86 @@ document.addEventListener('pointerdown', function(e) {
 });
 window.addEventListener('resize', closeDevices);
 document.querySelector('.sidebar-content').addEventListener('scroll', closeDevices);
+function showDeviceHint(note) {
+  var hint = byId('deviceHint');
+  hint.hidden = !note;
+  hint.dataset.note = note;
+  hint.textContent = promptText(deviceHintText(note));
+}
+function deviceHintText(note) {
+  return zh() ? note
+    .replace(' disconnected. Reconnect or choose a device.', ' 已断开，请重新连接或手动选择其他设备。')
+    .replace('Enable USB debugging in Developer mode.', '请在“开发者模式”下打开 USB 调试')
+    .replaceAll('(unauthorized) — Unlock and allow USB debugging', '未授权，请解锁手机并允许 USB 调试')
+    .replaceAll('Reconnect USB and check debugging', '请重新插拔数据线并检查 USB 调试') : note;
+}
+var pollingDevices = false;
+setInterval(async function() {
+  if (pollingDevices || !window.pywebview || !window.pywebview.api) return;
+  pollingDevices = true;
+  try { await window.pywebview.api.poll_devices(); }
+  finally { pollingDevices = false; }
+}, 4000);
+
+function backgroundStopped(platform, serial) {
+  for (const row of deviceList.children) {
+    if (row.device.platform === platform && row.device.udid === serial) {
+      row.device.background = false;
+      row.textContent = row.device.label;
+    }
+  }
+  showToast(tr('Background location stopped. Check the log.', '后台设备定位已停止，请查看日志'), 'error');
+}
+
 function updateDeviceList(devices) {
   closeDevices();
   deviceList.replaceChildren();
   var current = devices.find(function(d) { return d.selected; });
+  deviceButton.dataset.ready = current ? 'yes' : 'no';
+  deviceButton.dataset.name = current ? (current.name || current.label) : '';
   deviceButton.disabled = !devices.length;
   deviceButton.textContent = current ? current.label : translate(devices.length ? 'Choose device' : 'No device found');
   byId('statusDot').className = 'status-dot' + (devices.length ? ' connected' : '');
   connectedCount=devices.length;displayCount();
-  if (current && !_locationActive) byId('coordsHint').textContent = tr('Device: ','设备：') + current.label;
+  if (!_locationActive && !byId('coordsHint').dataset.waiting) {
+    byId('coordsHint').textContent = current ? tr('Device: ','设备：') + current.label : deviceButton.textContent;
+  }
   devices.forEach(function(d) {
     var row = document.createElement('button');
     row.className = 'choice';
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(!!d.selected));
-    row.textContent = d.label;
+    row.device = d;
+    row.textContent = d.label + (d.background ? tr(' · Location active', ' · 定位中') : '');
     row.onclick = async function() {
-      closeDevices();
-      deviceButton.focus();
-      if (d.selected) return;
+      if (d.selected) { closeDevices(); deviceButton.focus(); return; }
       try {
-        var error = await window.pywebview.api.select_device(d.platform, d.udid);
-        if (error) { showToast(error, 'info'); return; }
-        if (!deviceList.contains(row)) return;
-        devices.forEach(function(other) { other.selected = other === d; });
+        if (deviceList.dataset.switching) return;
+        deviceList.dataset.switching = '1';
+        var state = await window.pywebview.api.select_device(d.platform, d.udid, true);
+        if (typeof state === 'string' && state) {
+          showToast(translate(state), 'info');
+          return;
+        }
+        delete byId('coordsHint').dataset.waiting;
+        hideLocationActive();
+        showDeviceHint('');
+        deviceButton.focus();
+        devices.forEach(function(other) {
+          other.selected = other === d;
+          other.background = (state.background || []).some(([platform, serial]) =>
+            other.platform === platform && other.udid === serial);
+        });
+        var stale = !deviceList.contains(row);
         updateDeviceList(devices);
+        if (state.point) {
+          [selectedLat, selectedLng] = state.point;
+          updateCoordsDisplay();
+          showLocationActive(selectedLat, selectedLng);
+        }
+        if (stale) refreshDevices();
       } catch (_) { showToast('Unable to select device. Refresh and try again.', 'error'); }
+      finally { delete deviceList.dataset.switching; }
     };
     deviceList.appendChild(row);
   });
@@ -2783,12 +2877,10 @@ function updateDeviceList(devices) {
 
 function setDeviceError(err) {
   document.getElementById('statusDot').className = 'status-dot warning';
-  document.getElementById('statusText').textContent = 'Error: ' + err;
+  document.getElementById('statusText').textContent = promptText('Error: ' + err);
 }
 
 function refreshDevices() {
-  document.getElementById('statusText').textContent = translate('Scanning...');
-  document.getElementById('statusDot').className = 'status-dot pulse';
   logMsg('Scanning for devices...');
   if (window.pywebview && window.pywebview.api) {
     window.pywebview.api.refresh_devices();
@@ -2813,7 +2905,11 @@ function logMsg(msg, type) {
   var stamp = document.createElement('span');
   stamp.className = 'time';
   stamp.textContent = time;
-  entry.append(stamp, String(msg));
+  var line = deviceHintText(String(msg));
+  ['Android confirmed mock coordinates','Coordinates sent. Android readback unavailable'].forEach(function(key){
+    if (line.startsWith(key)) line = translate(key) + line.slice(key.length);
+  });
+  entry.append(stamp, promptText(line));
   area.appendChild(entry);
   area.scrollTop = area.scrollHeight;
 }
@@ -2872,7 +2968,7 @@ function showUpdate(info) {
   ['updateTitle','updateDetail','releasePage','dismissUpdate','retryUpdate'].forEach(id=>{
     byId(id).textContent=translate(byId(id).textContent);
   });
-  if(zh() && !checking && !failed && !newer) byId('updateDetail').textContent='当前为 FakeGPS v'+info.current+'，没有更高的正式版本。';
+  if(zh() && !checking && !failed && !newer) byId('updateDetail').textContent='当前为 FakeGPS v'+info.current+'，没有更高的正式版本';
   if (!byId('updateDialog').open) byId('updateDialog').showModal();
 }
 function dismissUpdate() {

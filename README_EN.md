@@ -1,8 +1,8 @@
-# FakeGPS v6.2.5 - iPhone Virtual Location Tool
+# FakeGPS v6.2.6 - iPhone Virtual Location Tool
 
 [中文](README.md) · **English**
 
-FakeGPS is a cross-platform utility for setting a temporary virtual GPS location on an iPhone over USB. It runs on macOS and Windows, with no jailbreak or Xcode required.
+FakeGPS lets you set a virtual location on your iPhone over USB from macOS or Windows. You don’t need to jailbreak your iPhone or set up a development environment.
 
 ![macOS](https://img.shields.io/badge/macOS-FakeGPS.app-blue?logo=apple) ![Windows](https://img.shields.io/badge/Windows-FakeGPS.exe-blue?logo=windows) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -27,6 +27,14 @@ Download the latest installer from [GitHub Releases](https://github.com/sixzjd/f
 | --- | --- | --- |
 | macOS | `FakeGPS-macOS.dmg` | Open the disk image and drag FakeGPS into Applications. |
 | Windows | `FakeGPS-Windows-Setup.exe` | Run the installer and choose the destination folder. |
+
+> **First launch**
+>
+> Only proceed if you downloaded FakeGPS from this project’s GitHub Releases page or official website and trust the file.
+>
+> **Windows** — If SmartScreen displays “Windows protected your PC,” select **More info → Run anyway**.
+>
+> **macOS** — If macOS can’t verify the developer, open **System Settings → Privacy & Security**. Scroll down to **Security**, click **Open Anyway** next to FakeGPS, and confirm.
 
 ### Official website
 
@@ -67,6 +75,8 @@ On iOS 15 and 16, FakeGPS uses Apple's location simulation service without admin
 4. For a route, click **Browse**, select a GPX file, then click **Play GPX**. By default, the phone stays at the last point when playback ends.
 5. Click **Restore Real GPS** to stop playback and simulation. Check the phone's map for a fresh location before disconnecting.
 
+Switching devices keeps each phone at its own simulated location. Setting a point or restoring real GPS affects only the selected phone. Stop GPX playback before switching.
+
 ## Quick Places
 
 | Place | Latitude (WGS-84) | Longitude (WGS-84) |
@@ -102,7 +112,7 @@ You can select a point or type coordinates without an AMap key.
 
 ## Windows notes
 
-Install [Apple Devices](https://apps.microsoft.com/store/detail/apple-devices/9NP83LWLPZ9K) to connect an iPhone. The iOS 17+ tunnel service requires administrator privileges. If Windows SmartScreen displays a warning, verify the installer came from the project's official download page before proceeding.
+Install [Apple Devices](https://apps.microsoft.com/store/detail/apple-devices/9NP83LWLPZ9K) to connect an iPhone. The iOS 17+ tunnel service requires administrator privileges.
 
 ## Technology
 

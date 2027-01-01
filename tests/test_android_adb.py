@@ -47,6 +47,14 @@ if fail_on and fail_on in joined:
     sys.stdout.write(os.environ.get(
         "FAKE_ADB_SHELL_ERROR",
         "SecurityException: android from uid 2000 not allowed to perform MOCK_LOCATION"))
+elif "app_process" in args:
+    print("ready", flush=True)
+    for line in sys.stdin:
+        with open(os.environ["FAKE_ADB_LOG"], "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(["stream", line.strip()]) + "\\n")
+        print("ok", flush=True)
+elif "is-location-enabled" in joined:
+    sys.stdout.write(os.environ.get("FAKE_LOCATION_ENABLED", "true"))
 elif args[:2] == ["devices", "-l"]:
     sys.stdout.write(os.environ["FAKE_ADB_DEVLIST"])
 elif "getprop ro.build.version.release" in joined:
@@ -150,8 +158,8 @@ def test_injection_sequence(h):
     flat = _device_commands(h)
 
     expected = [
+        "cmd location is-location-enabled",
         "appops set 2000 android:mock_location allow",
-        "cmd location set-location-enabled true",
         "cmd location providers remove-test-provider gps",
         "cmd location providers add-test-provider gps",
         "cmd location providers set-test-provider-enabled gps true",
@@ -248,11 +256,11 @@ def test_dead_mock_is_reported(h):
     aggressive), the UI used to keep showing "location active" while the device
     was back on real GPS.
     """
-    os.environ["FAKE_ADB_FAIL_ON"] = "set-test-provider-location"
     session = android.open_session(h.adb, "RFCR1234567", name="Xiaomi 14")
     died = []
     session.on_die = died.append
     session.start(39.9073, 116.3912)
+    os.environ["FAKE_ADB_FAIL_ON"] = "set-test-provider-location"
     deadline = time.monotonic() + 15
     while not died and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -294,11 +302,9 @@ def test_idle_session_pushes_nothing(h):
 
 def test_loop_stops_instead_of_retrying_forever(h):
 
-    os.environ["FAKE_ADB_FAIL_ON"] = "set-test-provider-location"
     session = android.open_session(h.adb, "RFCR1234567", name="Pixel 7")
-    # start(), not begin(): the loop only fails once it actually has a target
-    # to push.
     session.start(39.9073, 116.3912)
+    os.environ["FAKE_ADB_FAIL_ON"] = "set-test-provider-location"
     deadline = time.monotonic() + 6
     while session.alive and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -308,7 +314,7 @@ def test_loop_stops_instead_of_retrying_forever(h):
           str(session.error))
     pushes = [c for c in _device_commands(h) if "set-test-provider-location" in c]
     check("it retried a bounded number of times, not forever",
-          0 < len(pushes) <= android.MockSession.MAX_CONSECUTIVE_FAILURES * 2,
+          2 < len(pushes) <= 2 + android.MockSession.MAX_CONSECUTIVE_FAILURES * 2,
           str(pushes))
     session.stop()
 
@@ -642,7 +648,195 @@ def test_a_wedged_operation_is_abandoned(h):
         API._open_android_session = original_session
 
 
+def test_first_fix_rejected(h):
+    os.environ["FAKE_ADB_FAIL_ON"] = "set-test-provider-location network"
+    session = android.open_session(h.adb, "RFCR1234567")
+    try:
+        session.start(39.9073, 116.3912)
+    except android.AndroidError as error:
+        check("first failure returned", "MOCK_LOCATION" in str(error))
+        check("no background session", not session.alive)
+        check("providers removed", _device_commands(h)[-1].endswith("remove-test-provider network"))
+        return
+    raise AssertionError("a partial first fix was accepted")
+
+
+def test_discovery_changes(h):
+    from fakegps.gui import API
+    api = API()
+    with patch.object(android, "find_adb", return_value="adb"), \
+         patch.object(android, "xiaomi_usb_present", return_value=True), \
+         patch.object(android, "list_devices", return_value=[]) as scan, \
+         patch("pymobiledevice3.usbmux.list_devices", return_value=[]), \
+         patch.object(api, "_scan_and_publish") as publish:
+        check("USB only", "Enable USB debugging" in api._scan_android()[2])
+        api.poll_devices()
+        api.poll_devices()
+        scan.return_value = [android.AndroidDevice("1", "Pixel", "device"),
+                             android.AndroidDevice("2", "Mi", "unauthorized")]
+        api.poll_devices()
+        _, ready, note = api._scan_android()
+        check("mixed states", len(ready) == 1 and "unauthorized" in note)
+        scan.return_value[1].state = "device"
+        api.poll_devices()
+        check("only changed lists refresh", publish.call_count == 3)
+
+
+def test_location_off(h):
+    session = android.open_session(h.adb, "RFCR1234567")
+    with patch.dict(os.environ, {"FAKE_LOCATION_ENABLED": "false"}):
+        try:
+            session.start(39.9, 116.4)
+        except android.AndroidError as exc:
+            check("ask to enable location", "Turn on Location" in str(exc))
+            check("no writes", _device_commands(h) == ["cmd location is-location-enabled"])
+            return
+    raise AssertionError("started with Location off")
+
+
+def test_readback(h):
+    dev = h.adb.for_device("RFCR1234567")
+    with patch.object(dev, "shell", return_value="""
+    passive provider:
+      last location=Location[fused 39.907300,116.391215 hAcc=3.0 mock]
+    gps provider [mock]:
+      last location=Location[gps 39.907300,116.391215 hAcc=3.0 mock]
+    network provider:
+      last location=Location[network 39.907300,116.391215 hAcc=5.0]
+    fused provider:
+      last location=Location[fused 40.000000,116.391215 hAcc=3.0 mock]
+      last mock location=Location[fused 39.907300,116.391215 hAcc=3.0 mock]
+"""):
+        check("only confirmed current fix", android.matching_providers(
+            dev, (39.9073,116.391215)) == {"gps"})
+
+
+def test_xiaomi_fused(h):
+    os.environ["FAKE_ADB_MIUI"] = "OS4.0"
+    session = android.open_session(h.adb, "RFCR1234567")
+    with patch.object(android, "matching_providers", return_value={"gps", "network"}):
+        try:
+            session.start(39.9073, 116.391215)
+        except android.AndroidError as exc:
+            check("missing fused fix reported", "fused" in str(exc))
+            check("fused removed", _device_commands(h)[-1].endswith("remove-test-provider fused"))
+            return
+    raise AssertionError("unconfirmed fused fix accepted")
+
+
+def test_xiaomi_stream(h):
+    os.environ["FAKE_ADB_MIUI"] = "OS4.0"
+    session = android.open_session(h.adb, "RFCR1234567")
+    session.start(39.9073, 116.391215)
+    session.set(39.9073, 116.391215)
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        if len([x for x in h.calls() if x[0] == "stream"]) >= 3:
+            break
+        time.sleep(0.05)
+    session.stop()
+    calls = h.calls()
+    offsets = [(float(lat)-39.9073, float(lon)-116.391215)
+               for arg in calls if arg[0] == "stream" for lat, lon in [arg[1].split()]]
+    check("consecutive fixed coordinates vary within 12 cm",
+          len(set(offsets)) >= 3 and all(x*x+y*y < 1.1e-12 for x,y in offsets))
+    check("native Android sender receives fixed point",
+          ["stream", "39.9073000 116.3912150"] in calls)
+    check("do not disable already removed providers",
+          not any("set-test-provider-enabled" in c and c[-1] == "false" for c in calls))
+    check("temporary sender removed",
+          any("rm" in call and call[-1].endswith(".jar") for call in calls))
+
+
+def test_failed_restore_not_reported(h):
+    from fakegps.gui import API
+    api = API()
+    recorder = _WindowRecorder()
+    api.set_window(recorder)
+    session = android.MockSession(h.adb)
+    api._active_sim = session
+    with patch.object(session, "stop", side_effect=android.AndroidError("lost USB")):
+        api.clear_location()
+        deadline = time.monotonic() + 5
+        while api._active_op and time.monotonic() < deadline:
+            time.sleep(.05)
+    check("failed removal must not say removed",
+          not any("test providers removed" in c for c in recorder.calls))
+    check("restore failure shown", any("lost USB" in c for c in recorder.calls))
+
+
+def test_multiple_phones_and_reconnect(h):
+    from fakegps.gui import API
+    from fakegps.core import DeviceInfo
+    api = API()
+    api.set_window(_WindowRecorder())
+    phone = android.AndroidDevice("android-test", "Xiaomi", "device")
+    with patch("fakegps.core.list_connected_devices", return_value=[DeviceInfo("ios-test", "iPhone", "27")]), \
+         patch.object(api, "_scan_android", return_value=(h.adb, [phone], "")) as scan, \
+         patch.object(android, "device_name", return_value="Xiaomi"), \
+         patch.object(android, "os_version", return_value=("17", 37)):
+        api._scan_and_publish()
+        check("default to first listed phone", api._target == ("ios", "ios-test"))
+        check("select Android", not api.select_device("android", phone.serial))
+        scan.return_value = (h.adb, [], "")
+        api._scan_and_publish()
+        check("unplug never redirects to iPhone", api._target == ("android", phone.serial))
+        scan.return_value = (h.adb, [phone], "")
+        api._scan_and_publish()
+        check("reconnect retains Android", api._target == ("android", phone.serial))
+
+
+def test_resume_same_phone_only(h):
+    from fakegps.gui import API
+    api = API()
+    api.set_window(_WindowRecorder())
+    session = android.MockSession(h.adb.for_device("selected"))
+    api._devices = {("android", "selected"), ("ios", "other")}
+    api.select_device("android", "selected")
+    api._active_sim = session
+    session.set(39.9, 116.4)
+    session.stream = object()
+    api._android_died(session, "Android location helper disconnected")
+    check("a dead session no longer blocks selection", api._active_sim is None)
+    with patch.object(api, "_start_location") as start:
+        api._resume_android(["different"])
+        check("do not resume another phone", not start.called)
+        api._resume_android(["selected"])
+        check("retry same point", start.call_args.args[:2] == (39.9,116.4))
+        api.select_device("ios","other")
+        start.reset_mock()
+        api._resume_android(["selected"])
+        check("manual selection cancels retry", not start.called)
+
+
+def test_repeat_disconnect(h):
+    from fakegps.gui import API
+    api = API()
+    api.set_window(_WindowRecorder())
+    api._target = ("android", "selected")
+    pending = (api._target, (39.9, 116.4), time.monotonic() + 45)
+    api._pending_fix = pending
+    with patch.object(api, "_open_android_session",
+                      side_effect=android.AndroidError("adb.e: device 'selected' not found")), \
+         patch("threading.Thread.start", lambda thread: thread.run()):
+        api._resume_android(["selected"])
+        check("second loss keeps original deadline", api._pending_fix is pending)
+        check("retry released operation", api._active_op is None)
+        api.clear_location()
+        check("restore cancels repeated retry", api._pending_fix is None)
+
+
 CHECKS = [
+    ("repeat disconnect", test_repeat_disconnect),
+    ("resume original phone", test_resume_same_phone_only),
+    ("multiple devices", test_multiple_phones_and_reconnect),
+    ("restore failure", test_failed_restore_not_reported),
+    ("HyperOS stream", test_xiaomi_stream),
+    ("mock readback", test_readback),
+    ("HyperOS fused", test_xiaomi_fused),
+    ("location off", test_location_off),
+    ("first fix rejected", test_first_fix_rejected),
+    ("discovery changes", test_discovery_changes),
     ("device parsing", test_device_parsing),
     ("version probe", test_version_probe),
     ("old android refused", test_old_android_refused),

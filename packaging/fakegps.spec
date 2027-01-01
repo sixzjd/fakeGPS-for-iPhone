@@ -101,6 +101,11 @@ EXCLUDED_MODULES = [
 ]
 
 # tunneld loads its status page and shared web assets at import time.
+# Some Python distributions load a companion PEM when creating any TLS context.
+import ssl
+_ssl_pem = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+SSL_DATAS = [(str(_ssl_pem), ".")] if _ssl_pem.is_file() else []
+
 TUNNEL_DATAS = collect_data_files('pymobiledevice3', includes=['resources/**/*'])
 
 a = Analysis(
@@ -108,7 +113,8 @@ a = Analysis(
     pathex=[str(src_root)],
     datas=[
         (str(src_root / 'fakegps' / 'ui.html'), 'fakegps'),
-    ] + PYTHONNET_DATAS + PYTUN_DATAS + DDI_DATAS + ADB_DATAS + TUNNEL_DATAS,
+        (str(src_root / 'fakegps' / 'location-stream.jar'), 'fakegps'),
+    ] + PYTHONNET_DATAS + PYTUN_DATAS + DDI_DATAS + ADB_DATAS + TUNNEL_DATAS + SSL_DATAS,
     hiddenimports=[
         'pymobiledevice3',
         'pymobiledevice3.usbmux',
@@ -158,9 +164,8 @@ exe = EXE(
     strip=False,
     upx=False,
     version=windows_version_file,
-    # tunneld needs administrator rights on Windows.  Elevate FakeGPS once
-    # at launch so Set Location does not invoke UAC on every retry.
-    uac_admin=is_windows,
+    # core.ensure_tunneld elevates only the iOS helper on demand.
+    uac_admin=False,
     console=False,
     disable_windowed_traceback=False,
 )

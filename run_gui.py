@@ -101,6 +101,12 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         _SELFTEST_CHECKS += 1
 
     _failed = []
+    _SELFTEST_CHECKS += 1
+    try:
+        import ssl
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception as _exc:
+        _failed.append(f"TLS initialization: {_exc}")
     _warned = []
     for _name in _SELFTEST_MODULES:
         try:
@@ -138,6 +144,9 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         try:
             from fakegps import android as _android
 
+            _SELFTEST_CHECKS += 1
+            if not os.path.isfile(os.path.join(os.path.dirname(_android.__file__), "location-stream.jar")):
+                _failed.append("HyperOS location helper is missing")
             _bundled = os.path.join(getattr(sys, "_MEIPASS", ""), "platform-tools",
                                     "adb.exe" if os.name == "nt" else "adb")
             _found = _android.find_adb()

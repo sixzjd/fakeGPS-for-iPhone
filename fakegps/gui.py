@@ -172,6 +172,10 @@ def _win_clipboard():
     kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
     kernel32.GlobalLock.restype = ctypes.c_void_p
     kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
     user32.SetClipboardData.restype = ctypes.c_void_p
     user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
     user32.GetClipboardData.restype = ctypes.c_void_p
@@ -254,11 +258,19 @@ class API:
         self._window = None
         self._devices = set()
         self._target = None
+        self._pending_fix = None
+        self._target_label = ""
+        self._active_point = None
+        # Keep each unselected device's transport alive, including Android's
+        # injection thread and the iOS DVT connection.
+        self._background_sims = {}
         self._active_sim = None
         self._gpx_future = None
         self._gpx_cancel = None
         self._gpx_thread = None
         self._scan_lock = threading.Lock()
+        self._last_usb = None
+        self._android_names = {}
         self._banner_logged = False
         self._op_lock = threading.Lock()
         self._active_op = None
@@ -270,7 +282,7 @@ class API:
     def set_window(self, window):
         self._window = window
 
-    def _claim(self, operation):
+    def _claim(self, operation, pending=None):
         """Start *operation* unless another device operation is in flight.
 
         Every iOS path opens its own lockdown connection, and the developer
@@ -288,6 +300,10 @@ class API:
         """
         now = time.monotonic()
         with self._op_lock:
+            if pending is not None and (pending is not self._pending_fix or
+                                        pending[0] != self._target or self._active_sim or
+                                        self._gpx_cancel or now >= pending[2]):
+                return False
             active = self._active_op
             if active is not None:
                 name, started = active
@@ -300,6 +316,7 @@ class API:
                           f"being abandoned and {operation} started instead. If "
                           "this repeats, the iPhone's developer image download is "
                           "the step to look at.", "error")
+            self._pending_fix = None
             self._active_op = (operation, now)
         return True
 
@@ -331,21 +348,36 @@ class API:
         except android.AndroidError as exc:
             return adb, [], f"adb could not enumerate devices: {exc}"
         usable = [d for d in devices if d.usable]
-        note = ""
-        if not usable and devices:
-            stuck = ", ".join(f"{d.serial[:10]} ({d.state})" for d in devices)
-            note = (f"adb sees a device but cannot drive it: {stuck} — accept the "
-                    "\"Allow USB debugging\" prompt on the phone")
+        blocked = [d for d in devices if not d.usable]
+        notes = []
+        for d in blocked:
+            hint = ("Unlock and allow USB debugging" if d.state == "unauthorized"
+                    else "Reconnect USB and check debugging")
+            notes.append(f"{d.model or d.serial[:8]} ({d.state}) — {hint}")
+        if not devices and android.xiaomi_usb_present():
+            notes.append("Enable USB debugging in Developer mode.")
+        note = "\n".join(notes)
         return adb, usable, note
 
-    def select_device(self, platform, serial):
+    def select_device(self, platform, serial, include_state=False):
         target = (platform, serial)
         with self._op_lock:
             if target not in self._devices:
                 return "Refresh devices and try again."
-            if target != self._target and (self._active_op or self._active_sim or self._gpx_cancel):
-                return "Stop playback and restore real GPS before switching devices."
-            self._target = target
+            if target != self._target:
+                if self._gpx_cancel:
+                    return "Stop GPX playback before switching devices."
+                if self._active_op:
+                    return "Wait for the current operation to finish."
+                if self._active_sim is not None:
+                    self._background_sims[self._target] = (self._active_sim, self._active_point)
+                self._active_sim, self._active_point = self._background_sims.pop(target, (None, None))
+                self._pending_fix = None
+                self._target = target
+                self._target_label = self._android_names.get(serial, "") if platform == "android" else "iPhone"
+            if include_state:
+                return {"point": self._active_point if self._active_sim is not None else None,
+                        "background": list(self._background_sims)}
         return ""
 
     def _ios_serial(self):
@@ -355,8 +387,9 @@ class API:
         adb, usable, _ = self._scan_android()
         device = next((d for d in usable if d.serial == self._target[1]), None)
         if not device:
-            raise ConnectionError("Selected Android device disconnected. Refresh devices.")
-        return adb.for_device(device.serial), device.model or device.serial[:8]
+            raise ConnectionError("所选安卓设备已断开，请重新连接。 / Selected Android device disconnected.")
+        return adb.for_device(device.serial), self._android_names.get(
+            device.serial, device.model or device.serial[:8])
 
     def _open_android_session(self):
         from . import android
@@ -368,6 +401,8 @@ class API:
                 if self._target is None:
                     self._scan_and_publish()
         if self._target is None:
+            if self._devices:
+                raise android.AndroidError("请先选择设备。 / Choose a device first.")
             raise ConnectionError("No device connected. Connect a phone and refresh devices.")
         if self._ios_serial():
             return None
@@ -418,45 +453,103 @@ class API:
         its real GPS.  Ignored when a later operation has already replaced this
         session: that thread finishing then is not a failure of the new set.
         """
-        if self._active_sim is not session:
+        with self._op_lock:
+            background = self._active_sim is not session
+            if background:
+                # A background phone going offline must not stop foreground GPX.
+                key = next((target for target, (sim, _) in self._background_sims.items()
+                            if sim is session), None)
+                if key is None:
+                    return
+                del self._background_sims[key]
+            else:
+                self._active_sim = self._active_point = None
+                resume = ("disconnected" in message.lower() and session.stream is not None
+                          and session._target is not None and not self._gpx_cancel
+                          and self._target == ("android", session.adb.serial))
+                if resume:
+                    self._pending_fix = (self._target, session._target, time.monotonic() + 45)
+        if background:
+            self._log(f"Background Android mock stopped: {message}", "error")
+            self._js(_js_call("backgroundStopped", *key))
             return
         self.stop_gpx()
         self._log(f"Android mock stopped: {message}", "error")
-        self._js(_js_call("showToast", "Mock stopped — see the log", "error"))
-        self._js("locationFailed()")
+        if resume:
+            self._js(_js_call("waitingForAndroid", session.name or "Android"))
+        else:
+            self._js(_js_call("showToast", "Mock stopped — see the log", "error"))
+            self._js("locationFailed()")
 
-    def _cleanup_active_sim(self):
+    def _resume_android(self, serials):
+        with self._op_lock:
+            pending = self._pending_fix
+            if not pending or self._active_op:
+                return
+            expired = time.monotonic() >= pending[2]
+            if expired:
+                self._pending_fix = None
+        if expired:
+            self._js("locationFailed()")
+        elif pending[0][1] in serials:
+            self._start_location(*pending[1], pending=pending)
+
+    def _cleanup_active_sim(self, *, report_errors=False):
         """Close previous location simulation to free the DVT session."""
         if self._active_sim:
             sim = self._active_sim
             self._active_sim = None
-            from . import android
-            if isinstance(sim, android.MockSession):
-                try:
-                    sim.stop()
-                except android.AndroidError:
-                    pass
-                return
+            self._active_point = None
+            self._close_sim(sim, report_errors=report_errors)
+
+    @staticmethod
+    def _close_sim(sim, *, report_errors=False):
+        from . import android
+        if isinstance(sim, android.MockSession):
             try:
-                ios_major = sim.get("ios_major", 0)
-                if ios_major >= 17:
-                    # iOS 17+: close LocationSimulation and DvtProvider
-                    loc_sim = sim.get("sim")
-                    provider = sim.get("provider")
-                    if loc_sim:
-                        from .core import run_async
-                        run_async(loc_sim.__aexit__(None, None, None))
-                    if provider:
-                        from .core import run_async
-                        run_async(provider.__aexit__(None, None, None))
-                else:
-                    # iOS <17: close lockdown
+                sim.stop()
+            except android.AndroidError:
+                if report_errors:
+                    raise
+            return
+        try:
+            ios_major = sim.get("ios_major", 0)
+            if ios_major >= 17:
+                # iOS 17+: close LocationSimulation and DvtProvider
+                loc_sim = sim.get("sim")
+                provider = sim.get("provider")
+                if loc_sim:
                     from .core import run_async
-                    lockdown = sim.get("lockdown")
-                    if lockdown:
-                        run_async(lockdown.close())
-            except Exception:
-                pass
+                    run_async(loc_sim.__aexit__(None, None, None))
+                if provider:
+                    from .core import run_async
+                    run_async(provider.__aexit__(None, None, None))
+            else:
+                # iOS <17: close lockdown
+                from .core import run_async
+                lockdown = sim.get("lockdown")
+                if lockdown:
+                    run_async(lockdown.close())
+        except Exception:
+            pass
+
+    def _close_all_sims(self):
+        from .core import clear_location, run_async
+        self._stop_and_wait_for_gpx()
+        with self._op_lock:
+            sessions = self._background_sims
+            self._background_sims = {}
+            if self._active_sim is not None:
+                sessions[self._target] = (self._active_sim, self._active_point)
+            self._active_sim = self._active_point = self._pending_fix = None
+        restore = self.get_preferences()["restoreOnExit"]
+        for target, (sim, _) in sessions.items():
+            self._close_sim(sim)
+            if restore and target and target[0] == "ios":
+                try:
+                    run_async(clear_location(serial=target[1]))
+                except Exception:
+                    pass
 
     def _js(self, code):
         """Evaluate JavaScript in the webview."""
@@ -471,6 +564,26 @@ class API:
             self._js(_js_call("logMsg", message, level))
 
     # ── Device Management ──
+
+    def poll_devices(self):
+        """Refresh only on transport changes, without interrupting the picker."""
+        if not self._scan_lock.acquire(blocking=False):
+            return
+        try:
+            try:
+                from pymobiledevice3.usbmux import list_devices
+                from .core import run_async
+                ios = sorted(d.serial for d in run_async(list_devices()))
+            except Exception:
+                ios = []
+            _, ready, note = self._scan_android()
+            state = (ios, sorted(d.serial for d in ready), note)
+            if state != self._last_usb:
+                self._scan_and_publish()
+                self._last_usb = state
+            self._resume_android(state[1])
+        finally:
+            self._scan_lock.release()
 
     def refresh_devices(self):
         """Scan for connected phones over both transports and update the UI."""
@@ -505,24 +618,35 @@ class API:
             # Android phones, so report it and carry on.
             self._log(f"iPhone scan failed: {_describe_error(e)}", "warn")
         adb, android_devices, note = self._scan_android()
+        self._last_usb = (sorted(d.udid for d in devices),
+                          sorted(d.serial for d in android_devices), note)
         infos = list(devices)
+        names = {}
         for d in android_devices:
+            names[d.serial] = android.device_name(adb.for_device(d.serial), d.model or d.serial[:8])
             try:
                 release, _api = android.os_version(adb.for_device(d.serial))
             except android.AndroidError:
                 release = "Unknown"
             infos.append(DeviceInfo(udid=d.serial,
-                                    name=d.model or f"{d.serial[:8]}...",
+                                    name=names[d.serial],
                                     os_version=release,
                                     platform="android"))
         with self._op_lock:
+            self._android_names = names
             self._devices = {(d.platform, d.udid) for d in infos}
-            # A pending operation may bind its first target, but it must
-            # never silently switch an existing session to another phone.
-            busy = self._active_op or self._active_sim or self._gpx_cancel
-            if self._target is None or (self._target not in self._devices and not busy):
-                self._target = (infos[0].platform, infos[0].udid) if infos else None
+            # An unplugged phone keeps its identity until explicit selection.
+            # Never direct an operation to the first remaining USB device.
+            if self._target is None and infos:
+                self._target = (infos[0].platform, infos[0].udid)
+            background = set(self._background_sims)
             selected = self._target
+            current = next((d for d in infos if (d.platform, d.udid) == selected), None)
+            if current:
+                self._target_label = current.name
+            elif selected:
+                note = (self._target_label or selected[0]) + " disconnected. Reconnect or choose a device."
+        self._js(_js_call("showDeviceHint", note))
         if not infos:
             self._js("updateDeviceList([])")
             if note:
@@ -539,6 +663,7 @@ class API:
             "name": d.name,
             "platform": d.platform,
             "selected": (d.platform, d.udid) == selected,
+            "background": (d.platform, d.udid) in background,
             "label": d.label
         } for d in infos])
         self._js(f"updateDeviceList({devs_json})")
@@ -555,10 +680,13 @@ class API:
 
     def set_location(self, lat, lng):
         """Set simulated GPS location on the connected phone."""
+        self._start_location(lat, lng)
+
+    def _start_location(self, lat, lng, pending=None):
         from . import android
         from .core import set_location, check_tunneld_running, run_async
 
-        if not self._claim("Set location"):
+        if not self._claim("Set location", pending):
             # A refused duplicate click is not a failed one.  Reporting it as
             # locationFailed() told the UI to drop the "location active" badge
             # even though the spoof from the previous click was still holding,
@@ -599,20 +727,45 @@ class API:
                     self._active_sim = session
                     session.on_die = (lambda message, s=session:
                                       self._android_died(s, message))
-                    session.start(lat, lng)
-                    self._log(f"Location set to ({lat}, {lng}) on {session.label} "
-                              f"[API {session.api}]", "success")
-                    self._js("showToast('Location set!', 'success')")
-                    self._js(f"showLocationActive({lat}, {lng})")
+                    try:
+                        session.start(lat, lng)
+                    except Exception:
+                        self._active_sim = None
+                        raise
+                    self._active_point = (lat, lng)
+                    message = ("Android confirmed mock coordinates" if session.verified
+                               else "Coordinates sent. Android readback unavailable")
+                    level = "success" if session.verified else "warn"
+                    self._log(f"{message} on {session.label} "
+                              f"({', '.join(session.providers)})", level)
+                    self._js(_js_call("showToast", message, "success" if session.verified else "info"))
+                    self._js(f"showLocationActive({lat}, {lng}, true, {json.dumps(message)})")
                     return
                 result = run_async(set_location(lat, lng, serial=self._ios_serial()))
                 # Keep references alive so the simulation persists
                 self._active_sim = result
+                self._active_point = (lat, lng)
                 ios_major = result.get("ios_major", "?")
                 self._log(f"Location set to ({lat}, {lng}) [iOS {ios_major}]", "success")
                 self._js("showToast('Location set!', 'success')")
                 self._js(f"showLocationActive({lat}, {lng})")
             except Exception as e:
+                # A flapping USB port can vanish again during provider setup.
+                # Retry only a previous fixed point, without extending its deadline.
+                msg = str(e).lower()
+                if pending is not None and (isinstance(e, ConnectionError) or
+                        (isinstance(e, android.AndroidError) and (
+                            ("device" in msg and "not found" in msg) or
+                            any(t in msg for t in ("offline", "disconnected", "no devices",
+                                                  "transport error", "connection reset"))))):
+                    with self._op_lock:
+                        retry = (self._target == pending[0] and time.monotonic() < pending[2]
+                                 and self._active_sim is None and self._pending_fix is None)
+                        if retry:
+                            self._pending_fix = pending
+                    if retry:
+                        self._log("USB disconnected again during restore. Waiting for the same Android device.", "warn")
+                        return
                 _dump_traceback("set_location")
                 err = _describe_error(e)
                 self._log(f"Set location error: {err}", "error")
@@ -621,7 +774,7 @@ class API:
                 self._log(f"Full traceback saved to {app_log_path()}", "warn")
                 # An AndroidError already names its own remedy; the tunneld
                 # hint below is iOS-only and would misdirect.
-                if not isinstance(e, android.AndroidError):
+                if not isinstance(e, android.AndroidError) and self._ios_serial():
                     self._log(_device_failure_hint(e, check_tunneld_running), "warn")
             finally:
                 self._release()
@@ -632,6 +785,16 @@ class API:
         """Clear simulated location (restore real GPS)."""
         from .core import clear_location, run_async
 
+        with self._op_lock:
+            cancelled = self._pending_fix is not None
+            self._pending_fix = None
+            unselected = self._target is None and bool(self._devices)
+        if cancelled and not self._active_sim:
+            self._js("resumeCancelled()")
+            return
+        if unselected and not self._active_sim:
+            self._js("requireDevice()")
+            return
         if not self._claim("Restore location"):
             self._js("showToast('Device busy. Retry restore when the operation finishes.', 'info')")
             return
@@ -645,7 +808,7 @@ class API:
                 # Clean up active simulation first; a running MockSession
                 # tears its own providers down there, so only the no-session
                 # case needs a device.
-                self._cleanup_active_sim()
+                self._cleanup_active_sim(report_errors=True)
                 target = None
                 if session is not None:
                     target = (session.label, None)
@@ -728,6 +891,7 @@ class API:
 
         def progress(index, total, lat, lon):
             if not cancel.is_set():
+                self._active_point = (lat, lon)
                 self._js(f"gpxProgress({index}, {total}, {lat}, {lon})")
 
         def _worker():
@@ -738,10 +902,10 @@ class API:
                     return
                 self._log(f"Playing GPX: {path}")
                 if session is not None:
-                    self._active_sim = session
                     session.on_die = lambda message: self._android_died(session, message)
                     if not session.alive:
                         session.begin()
+                    self._active_sim = session
                     android.play_gpx(session, path, speed_kmh, cancel=cancel, progress=progress)
                 else:
                     self._cleanup_active_sim()
@@ -770,6 +934,7 @@ class API:
             if self._gpx_cancel is not None:
                 return
             if self._active_op is None:
+                self._pending_fix = None
                 self._gpx_cancel = cancel
                 self._gpx_thread = threading.Thread(target=_worker, daemon=True)
                 self._gpx_thread.start()
@@ -843,7 +1008,7 @@ class API:
         report = {"FakeGPS": __version__, "system": platform.system(),
                   "release": platform.release(), "architecture": platform.machine(),
                   "tunnel": check_tunneld_running(), "playing": bool(self._gpx_cancel),
-                  "simulation": bool(self._active_sim),
+                  "simulation": bool(self._active_sim or self._background_sims),
                   "devices": [kind for kind, _ in self._devices]}
         folder = Path.home() / "Downloads"
         with tempfile.NamedTemporaryFile("w", prefix="FakeGPS-diagnostics-", suffix=".json",
@@ -865,7 +1030,7 @@ class API:
         if sys.platform != "darwin" or not self._claim("Restart connection"):
             return False
         try:
-            if self._active_sim or self._gpx_cancel:
+            if self._active_sim or self._background_sims or self._gpx_cancel:
                 return False
             import subprocess
             from .core import check_tunneld_running, ensure_tunneld
@@ -994,19 +1159,7 @@ def main():
     set_progress_sink(api._log)
 
     def on_closed():
-        # Cleanup active simulation and restore real GPS on close
-        if not (api._active_sim or api._gpx_cancel):
-            return
-        api.stop_gpx()
-        android_session = api._is_android_session()
-        api._cleanup_active_sim()
-        if android_session or not api._ios_serial() or not api.get_preferences()["restoreOnExit"]:
-            return
-        try:
-            from .core import clear_location, run_async
-            run_async(clear_location(serial=api._ios_serial()))
-        except Exception:
-            pass
+        api._close_all_sims()
 
     window.events.closed += on_closed
 

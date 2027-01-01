@@ -1,5 +1,5 @@
 #define AppName "FakeGPS"
-#define AppVersion "6.2.5"
+#define AppVersion "6.2.6"
 #define AppPublisher "sixzjd"
 #define AppExeName "FakeGPS.exe"
 

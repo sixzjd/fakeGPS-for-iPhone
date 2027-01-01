@@ -103,8 +103,12 @@ class PickerTests(TestCase):
                     self.assertTrue(any('"selected": true' in c.args[0] for c in api._js.call_args_list))
                     self.assertEqual(api.select_device("ios", "one"), "")
                     api._scan_and_publish()
-                    self.assertTrue(api.select_device("ios", "two"))
-                    self.assertEqual(api._ios_serial(), "one")
+                    if mode == "gpx":
+                        self.assertTrue(api.select_device("ios", "two"))
+                        self.assertEqual(api._ios_serial(), "one")
+                    else:
+                        self.assertFalse(api.select_device("ios", "two"))
+                        self.assertIn(("ios", "one"), api._background_sims)
 
     def test_selected_android_opens_session_with_serial(self):
         from fakegps import android
@@ -124,8 +128,8 @@ class PickerTests(TestCase):
         self.assertEqual(api._ios_serial(), "phone")
         self.assertIsNone(api._open_android_session())
         api._active_sim = {"ios_major": 27}
-        self.assertTrue(api.select_device("android", "second"))
-        api._active_sim = None
+        with patch.object(api, "_active_op", ("Set location", 1)):
+            self.assertTrue(api.select_device("android", "second"))
         self.assertFalse(api.select_device("android", "second"))
         adb = Mock()
         api._scan_android = lambda: (adb, [Mock(serial="first"), Mock(serial="second")], "")
@@ -134,3 +138,82 @@ class PickerTests(TestCase):
         api._scan_android = lambda: (adb, [Mock(serial="first")], "")
         with self.assertRaises(ConnectionError):
             api._open_android_session()
+
+class DeviceSwitchTests(TestCase):
+    def setUp(self):
+        self.api = API()
+        self.api._js = Mock()
+        self.api._devices = {("ios", "A"), ("android", "B")}
+        self.api.select_device("ios", "A")
+        self.ios = {"ios_major": 17}
+        self.api._active_sim = self.ios
+        self.api._active_point = (10, 20)
+
+    def test_independent_points_and_restore(self):
+        from fakegps import android
+        api = self.api
+        state = api.select_device("android", "B", True)
+        self.assertIsNone(state["point"])
+        self.assertEqual(state["background"], [("ios", "A")])
+        phone = Mock(spec=android.MockSession)
+        phone.label = "B"
+        api._active_sim = phone
+        api._active_point = (30, 40)
+        self.assertEqual(api.select_device("ios", "A", True)["point"], (10, 20))
+        self.assertIs(api._active_sim, self.ios)
+        phone.stop.assert_not_called()
+        self.assertEqual(api.select_device("android", "B", True)["point"], (30, 40))
+        with patch("threading.Thread.start", lambda t: t.run()):
+            api.clear_location()
+        phone.stop.assert_called_once()
+        self.assertIsNone(api._active_sim)
+        api.select_device("ios", "A")
+        self.assertIs(api._active_sim, self.ios)
+
+    def test_setting_second_android_keeps_first_session_alive(self):
+        from fakegps import android
+        api = API()
+        api._devices = {("android", "one"), ("android", "two")}
+        phones = {key: Mock(spec=android.MockSession, verified=True, providers=["gps"],
+                            label=key) for key in ("one", "two")}
+        with patch.object(api, "_open_android_session", side_effect=lambda: phones[api._target[1]]), \
+                patch("threading.Thread.start", lambda thread: thread.run()):
+            api.select_device("android", "one")
+            api.set_location(10, 20)
+            api.select_device("android", "two")
+            api.set_location(30, 40)
+            phones["one"].start.assert_called_once_with(10, 20)
+            phones["two"].start.assert_called_once_with(30, 40)
+            phones["one"].stop.assert_not_called()
+            api.select_device("android", "one")
+            api.clear_location()
+            phones["one"].stop.assert_called_once()
+            phones["two"].stop.assert_not_called()
+            self.assertEqual(api.select_device("android", "two", True)["point"], (30, 40))
+
+    def test_background_disconnect_does_not_stop_playback(self):
+        import threading
+        api = self.api
+        api.select_device("android", "B")
+        phone = api._active_sim = Mock()
+        api.select_device("ios", "A")
+        api._gpx_cancel = threading.Event()
+        api._android_died(phone, "disconnected")
+        self.assertFalse(api._gpx_cancel.is_set())
+        self.assertIs(api._active_sim, self.ios)
+        self.assertFalse(api._background_sims)
+        self.assertIsNone(api._pending_fix)
+        self.assertFalse(any("locationFailed" in c.args[0] for c in api._js.call_args_list))
+
+    def test_exit_cleans_up_each_device(self):
+        from fakegps import android
+        api = self.api
+        api.select_device("android", "B")
+        phone = api._active_sim = Mock(spec=android.MockSession)
+        api.get_preferences = lambda: {"restoreOnExit": True}
+        with patch("fakegps.core.clear_location", new=Mock()) as clear, patch("fakegps.core.run_async"):
+            api._close_all_sims()
+        clear.assert_called_once_with(serial="A")
+        phone.stop.assert_called_once()
+        self.assertFalse(api._background_sims)
+        self.assertIsNone(api._active_sim)

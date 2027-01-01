@@ -1,13 +1,13 @@
-# FakeGPS v6.2.5 - iPhone 虚拟定位工具 | iOS GPS 模拟器
+# FakeGPS v6.2.6 - iPhone 虚拟定位工具 | iOS GPS 模拟器
 
 **中文** · [English](README_EN.md)
 
-跨平台（macOS + Windows）iPhone 虚拟 GPS 定位工具。通过 USB 为 iPhone 设置虚拟定位，无需越狱和 Xcode 。
+跨平台（macOS + Windows）iPhone 虚拟定位工具。通过 USB 为 iPhone 设置虚拟定位，无需越狱或配置环境。
 
 带定位的签到打卡？漏发朋友圈定位？本项目通通不在话下。
 
 ![macOS](https://img.shields.io/badge/macOS-FakeGPS.app-blue?logo=apple) ![Windows](https://img.shields.io/badge/Windows-FakeGPS.exe-blue?logo=windows) ![License](https://img.shields.io/badge/license-MIT-green)
-> **关键词**：iPhone 虚拟定位、iOS GPS 模拟器、免越狱改定位、fakegps、虚拟定位工具、macOS 虚拟定位、Windows 虚拟定位、GPX 轨迹模拟
+> **关键词**：iPhone 虚拟定位、虚拟定位工具、macOS 虚拟定位、Windows 虚拟定位、GPX 轨迹模拟
 
 ## 功能特性
 
@@ -34,7 +34,13 @@
 
 不需要安装 Python 或任何依赖。
 
-> **Windows 用户注意**：FakeGPS 启动时会自动解除下载文件的锁定标记。如果弹出 SmartScreen 警告，点“更多信息” → “仍要运行”。程序启动时会请求一次管理员权限，用于 iOS 17+ 的 tunneld 隧道服务。
+> **首次运行注意事项**
+>
+> 请先确认安装包来自本项目的 GitHub Releases 或官网，并且你信任该文件，再继续操作。
+>
+> **Windows 用户**：如果提示“Windows 已保护你的电脑”，点击“更多信息” → “仍要运行”。
+>
+> **macOS 用户**：如果提示无法验证开发者，请前往“系统设置” → “隐私与安全性” → “安全性” → “仍要打开”。
 
 ### 方式二：官网下载（推荐）
 
@@ -70,7 +76,6 @@ python run_gui.py
 ## 使用方式
 
 > （可选）**配置高德 API Key（仅地点搜索需要）**
->
 > 1. 打开 [高德开放平台控制台](https://console.amap.com/dev/key/app) 并注册/登录。
 > 2. 创建应用，添加 **Web 服务** Key，复制 Key。
 > 3. 点击右上角齿轮，进入「地图与搜索」，输入高德密钥并保存。
@@ -86,6 +91,7 @@ python run_gui.py
 - 交互式地图：点击地图选点，点 "Set Location" 即定位
 - 高德 API 地点搜索（需配置 Key）
 - 设备状态显示、预设地点快捷按钮
+- 多台手机可分别保持固定定位。切换设备不会停止原手机的定位，设点和恢复真实定位只影响当前手机。播放 GPX 时请先停止播放再切换。
 - GPX 轨迹播放、一键恢复真实定位
 
 ## 内置地点
@@ -128,7 +134,6 @@ python run_gui.py
 
 - 需要安装 [Apple Devices](https://apps.microsoft.com/store/detail/apple-devices/9NP83LWLPZ9K)（Apple 设备）
 - tunneld 需以管理员身份运行
-- 首次运行 exe 可能触发 SmartScreen 警告，点击"仍要运行"即可
 
 ## 技术栈
 

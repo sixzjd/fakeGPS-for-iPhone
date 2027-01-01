@@ -4,6 +4,29 @@ from test_map import BrowserCase
 
 
 class Controls(BrowserCase):
+    def test_prompt_punctuation(self):
+        self.js("""() => {
+          prefs.language='zh';
+          showDeviceHint('Phone disconnected. Reconnect or choose a device.');
+          showToast('Refresh devices and try again.', 'info');
+          waitingForAndroid('Phone');
+        }""")
+        self.assertEqual(self.page.inner_text('#toast'), '请刷新设备后重试')
+        self.assertIn('已断开', self.page.inner_text('#deviceHint'))
+        for selector in ['#deviceHint', '#coordsHint']:
+            self.assertNotIn('。', self.page.inner_text(selector))
+        self.assertEqual(self.page.evaluate("promptText('39.9073, 116.391215 file.gpx v6.2.5.')"),
+                         '39.9073, 116.391215 file.gpx v6.2.5')
+        self.assertEqual(self.page.evaluate("promptText('Scanning...')"), 'Scanning...')
+        self.assertEqual(self.page.evaluate("promptText('Retry.')"), 'Retry')
+
+    def test_active_phone_visible(self):
+        self.js("""() => {
+          updateDeviceList([{name:'Xiaomi 15',label:'Xiaomi 15 (Android 17)',selected:true}]);
+          showLocationActive(39.9,116.4,false);
+        }""")
+        self.assertIn("Xiaomi 15", self.page.inner_text("#coordsHint"))
+
     def test_mac_window_layout(self):
         self.js("document.documentElement.dataset.platform='darwin'")
         for width, height in [(960, 600), (1280, 800)]:
@@ -154,6 +177,24 @@ class Controls(BrowserCase):
         self.page.keyboard.press("Escape")
         self.page.focus("#coordsDisplay")
         self.assertEqual(self.js("getComputedStyle(byId('coordsDisplay')).outlineStyle"), "none")
+
+    def test_switch_preserves_each_devices_badge(self):
+        self.js("""prefs.language='zh'; window.pywebview={api:{
+          select_device:async (p,s)=>s==='B'?{point:null,background:[['ios','A']]}:
+              {point:[12,34],background:[]}
+        }};
+        updateDeviceList([{platform:'ios',udid:'A',label:'Phone',selected:true},
+                          {platform:'android',udid:'B',label:'Android'}]);
+        showLocationActive(12,34,false)""")
+        self.page.click("#deviceSelect")
+        self.page.click("#deviceList .choice >> nth=1")
+        self.assertFalse(self.js("_locationActive"))
+        self.page.click("#deviceSelect")
+        self.assertIn("定位中", self.page.locator("#deviceList .choice").first.inner_text())
+        self.page.click("#deviceList .choice >> nth=0")
+        self.assertTrue(self.js("_locationActive"))
+        self.assertEqual(self.page.inner_text("#badgeCoords"), "12, 34")
+        self.assertEqual(self.js("[selectedLat,selectedLng]"), [12,34])
 
     def test_embedded_pickers(self):
         self.assertEqual(self.page.locator("select,input[type=file]").count(), 0)

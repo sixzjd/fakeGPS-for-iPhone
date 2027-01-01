@@ -1,6 +1,8 @@
 """Android / HyperOS location mocking, driven entirely from the host over adb.
 
-Nothing is installed on the phone.  In AOSP's
+On HyperOS a temporary dex runs through app_process under the shell UID.
+No APK is installed. The dex is unlinked once the receiver is ready.
+  In AOSP's
 ``frameworks/base`` ``LocationManagerService.addTestProvider`` the only gate is
 the ``android:mock_location`` AppOps mode for the calling uid, and the shell uid
 (2000) can be granted that mode on retail *user* builds, so the test-provider
@@ -20,6 +22,8 @@ Two behaviours that look like bugs until you know why:
 """
 
 import os
+import queue
+import secrets
 import re
 import shutil
 import subprocess
@@ -33,6 +37,39 @@ from .gpx import playback_points
 # See the module docstring: mocking only gps lets real fixes leak through
 # fused location.
 PROVIDERS = ("gps", "network")
+
+
+def providers_for(adb):
+    # HyperOS keeps a separate, sometimes stale fused fix.
+    return PROVIDERS + ("fused",) if is_miui(adb) else PROVIDERS
+
+
+def matching_providers(adb, target):
+    """Read current fixes only. Never retain the dump or log real coordinates."""
+    try:
+        dump = adb.shell(["dumpsys", "location"], timeout=5, check=False)
+    except AndroidError:
+        return None
+    # Passive caches the last fix received from *another* provider, even
+    # after that provider has been removed. Only count a provider's own fix.
+    section = None
+    fixes = []
+    for line in dump.splitlines():
+        header = re.match(r"^\s*(\w+) provider\b", line)
+        if header:
+            section = header[1]
+            continue
+        fix = re.match(r"^\s*last location=Location\[(gps|network|fused) "
+                       r"(-?\d+\.\d+),\s*(-?\d+\.\d+)(.*)", line)
+        if fix and fix[1] == section:
+            fixes.append(fix.groups())
+    if not fixes:
+        return None
+    return {name for name, lat, lon, tail in fixes
+            if re.search(r"\bmock\b", tail)
+            and abs(float(lat) - target[0]) < 0.00001
+            and abs(float(lon) - target[1]) < 0.00001}
+
 
 INJECT_INTERVAL_S = 1.0
 
@@ -52,7 +89,7 @@ MIN_TEST_PROVIDER_API = 31
 # code alone would turn every device-side refusal into a silent success.
 _SHELL_ERROR = re.compile(
     r"Exception|SecurityException|Permission denial|Permission denied"
-    r"|inaccessible or not found|Unknown command|No shell command|ERROR:"
+    r"|inaccessible or not found|Unknown command|No shell command|ERROR:", re.I
 )
 
 
@@ -102,6 +139,25 @@ def with_platform_hint(adb, error):
     except Exception:
         pass
     return error
+
+
+def xiaomi_usb_present():
+    """Query live Windows USB devices even when the phone exposes only MTP."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    try:
+        cm = ctypes.WinDLL("cfgmgr32")
+        size = ctypes.c_ulong()
+        flags = 0x10000000 | 1  # CM_GETIDLIST_FILTER_PRESENT | FILTER_ENUMERATOR
+        if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", flags):
+            return False
+        buf = ctypes.create_unicode_buffer(size.value)
+        if cm.CM_Get_Device_ID_ListW("USB", buf, size, flags):
+            return False
+        return any(d.upper().startswith("USB\\VID_2717&") for d in buf[:].split("\0"))
+    except (OSError, AttributeError):
+        return False
 
 
 def find_adb():
@@ -193,7 +249,9 @@ class Adb:
     def run(self, args, timeout=20):
         try:
             return subprocess.run(self._argv(args), capture_output=True,
-                                  text=True, timeout=timeout)
+                                  text=True, encoding="utf-8", errors="replace",
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                  timeout=timeout)
         except (OSError, subprocess.SubprocessError) as exc:
             raise AndroidError(f"adb could not run: {exc}") from exc
 
@@ -235,6 +293,19 @@ def list_devices(adb):
     return devices
 
 
+def device_name(adb, fallback):
+    """Prefer the user's device name, then a retail name over an OEM SKU."""
+    for cmd in (["settings", "get", "global", "device_name"],
+                ["getprop", "ro.product.marketname"]):
+        try:
+            value = adb.shell(cmd, timeout=4).strip()
+        except AndroidError:
+            continue
+        if value and value.lower() not in ("null", "unknown") and len(value) <= 100 and "\n" not in value:
+            return value
+    return fallback
+
+
 def os_version(adb):
     """Return ``(release, api_level)`` for a device bound to this Adb."""
     release = adb.shell(["getprop", "ro.build.version.release"]).strip()
@@ -248,6 +319,99 @@ def os_version(adb):
     return (release or "Unknown"), api
 
 
+class LocationStream:
+    """One serial-bound, temporary Android process per HyperOS session."""
+
+    def __init__(self, adb):
+        self.adb = adb
+        self.remote = "/data/local/tmp/fakegps-stream-" + secrets.token_hex(12) + ".jar"
+        self.process = None
+        self.replies = queue.Queue()
+        self.last_target = None
+        self.phase = 0
+
+    def open(self):
+        jar = os.path.join(os.path.dirname(__file__), "location-stream.jar")
+        result = self.adb.run(["push", jar, self.remote])
+        if result.returncode:
+            raise AndroidError(result.stderr or result.stdout or "Unable to transfer location helper")
+        self.adb.shell(["chmod", "444", self.remote])
+        # Allow the reader to see EOF and release providers on USB hangup.
+        cmd = self.adb._argv(["shell", "-T", "trap '' HUP; exec env CLASSPATH=" + self.remote,
+                              "app_process", "/system/bin", "LocationStream"])
+        try:
+            proc = self.process = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as error:
+            raise AndroidError(str(error)) from error
+
+        def read():
+            try:
+                for line in proc.stdout:
+                    self.replies.put(line.strip())
+            finally:
+                self.replies.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
+        self._expect("ready")
+        # The VM has loaded the dex. Unlink while the cable is still connected.
+        self.adb.shell(["rm", self.remote])
+        self.remote = None
+
+    def _expect(self, expected):
+        deadline = time.monotonic() + 6
+        last = ""
+        while True:
+            try:
+                reply = self.replies.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise AndroidError(last or "Android location helper timed out") from None
+            if reply == expected:
+                return
+            if reply is None or reply.startswith("error "):
+                raise AndroidError(reply or last or "Android location helper disconnected")
+            last = reply
+
+    def push(self, target):
+        # AMap on HyperOS stops following repeated identical fixes. Send
+        # every new target exactly, then vary by at most 0.112 m while held.
+        point = target
+        if target is not None and target == self.last_target:
+            dy, dx = ((1, 0), (0, 1), (-1, 0), (0, -1))[self.phase % 4]
+            self.phase += 1
+            point = (max(-90, min(90, target[0] + dy * 1e-6)),
+                     max(-180, min(180, target[1] + dx * 1e-6)))
+        else:
+            self.phase = 0
+        self.last_target = target
+        line = "" if point is None else "%.7f %.7f" % point
+        try:
+            self.process.stdin.write(line + "\n")
+            self.process.stdin.flush()
+        except (OSError, ValueError) as error:
+            raise AndroidError("Android location helper disconnected") from error
+        self._expect("ok")
+
+    def close(self):
+        proc, self.process = self.process, None
+        if proc:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+        if self.remote:
+            self.adb.shell(["rm", "-f", self.remote], check=False)
+            self.remote = None
+
+
 class MockSession:
     """Holds a mock location on an Android device by re-injecting it."""
 
@@ -258,6 +422,9 @@ class MockSession:
         self.name = name
         self.release = release
         self.api = api
+        self.providers = PROVIDERS
+        self.verified = False
+        self.stream = None
         self.error = None
         # Called with the reason when the mock stops holding on its own.  A
         # phone that revokes the provider mid-run otherwise looks exactly like
@@ -285,8 +452,36 @@ class MockSession:
         With no target yet set the loop stays idle, which is what GPX playback
         needs: the provider must be live before the first point arrives.
         """
+        self.providers = providers_for(self.adb)
         self._arm()
-        self._rearm()
+        try:
+            self._rearm()
+            if "fused" in self.providers:
+                self.stream = LocationStream(self.adb)
+                self.stream.open()
+            # A rejected first fix must reach the caller before it reports success.
+            self._wake.clear()
+            self._push()
+            if self._target is not None:
+                for attempt in range(3):
+                    seen = matching_providers(self.adb, self._target)
+                    if seen is None:
+                        break
+                    missing = set(self.providers) - seen
+                    if not missing:
+                        self.verified = True
+                        break
+                    if attempt == 2:
+                        raise AndroidError("Android 未确认模拟坐标 / Unconfirmed: " +
+                                           ", ".join(sorted(missing)))
+                    time.sleep(0.3)
+                    self._push()
+        except AndroidError:
+            try:
+                self._teardown()
+            except AndroidError:
+                pass  # preserve the original device error
+            raise
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
@@ -296,16 +491,19 @@ class MockSession:
         self._wake.set()
 
     def _arm(self):
+        # HyperOS rejects writes to the system switch even when already on.
+        enabled = self.adb.shell(["cmd", "location", "is-location-enabled"]).strip()
+        if enabled.lower() == "false":
+            raise AndroidError("请在手机上开启定位服务后重试。 / Turn on Location on the phone and retry.")
         # Per-uid grant; it does not survive a reboot, so it is re-asserted
         # every session.  Setting it again when already allowed is a no-op.
         try:
             self.adb.shell(["appops", "set", "2000", "android:mock_location", "allow"])
-            self.adb.shell(["cmd", "location", "set-location-enabled", "true"])
         except AndroidError as exc:
             raise with_platform_hint(self.adb, exc) from exc
 
     def _rearm(self):
-        for provider in PROVIDERS:
+        for provider in self.providers:
             # A provider left behind by an earlier crash makes the next
             # add-test-provider throw, so it is always removed first.
             self.adb.shell(["cmd", "location", "providers",
@@ -321,11 +519,13 @@ class MockSession:
     def _push(self):
         with self._lock:
             target = self._target
+        if self.stream:
+            return self.stream.push(target)
         if target is None:
             return
         latitude, longitude = target
         location = f"{latitude:.7f},{longitude:.7f}"
-        for provider in PROVIDERS:
+        for provider in self.providers:
             self.adb.shell(["cmd", "location", "providers",
                             "set-test-provider-location", provider,
                             "--location", location,
@@ -334,8 +534,13 @@ class MockSession:
     def _loop(self):
         ticks = 0
         while not self._stop.is_set():
+            self._wake.wait(INJECT_INTERVAL_S)
+            self._wake.clear()
+            if self._stop.is_set():
+                break
+            ticks += 1
             try:
-                if ticks and ticks % REARM_EVERY_TICKS == 0:
+                if not self.stream and ticks % REARM_EVERY_TICKS == 0:
                     self._rearm()
                 self._push()
             except AndroidError as exc:
@@ -345,18 +550,16 @@ class MockSession:
                     # Give up rather than retry forever, and say so: the
                     # injection thread is the only thing keeping the phone
                     # mocked, so its death is a failure the caller must know.
+                    if self.stream:
+                        try:
+                            self.stream.close()
+                        except AndroidError:
+                            pass
                     self._report_death(self.error)
                     return
             else:
                 self._failures = 0
                 self.error = None
-            # Sleep at most one re-injection interval, but wake immediately
-            # when a new point arrives: only the latest target is ever pushed,
-            # so sleeping unconditionally made every GPX point closer together
-            # than INJECT_INTERVAL_S disappear.
-            self._wake.wait(INJECT_INTERVAL_S)
-            self._wake.clear()
-            ticks += 1
 
     @property
     def alive(self):
@@ -383,16 +586,30 @@ class MockSession:
         if self._thread:
             self._thread.join(timeout=10)
             self._thread = None
-        remove_test_providers(self.adb)
+        self._teardown()
+
+    def _teardown(self):
+        try:
+            if self.stream:
+                self.stream.close()
+        finally:
+            if self.stream:
+                # The VM also removes providers on exit. Disabling an
+                # already removed provider throws on Android 17.
+                for provider in self.providers:
+                    self.adb.shell(["cmd", "location", "providers",
+                                    "remove-test-provider", provider])
+            else:
+                remove_test_providers(self.adb, self.providers)
 
 
-def remove_test_providers(device_adb):
+def remove_test_providers(device_adb, providers=None):
     """Drop FakeGPS's test providers without a live session.
 
     Needed after an app restart: the mock keeps running on the phone, but this
     process no longer holds a MockSession to stop it with.
     """
-    for provider in PROVIDERS:
+    for provider in providers or providers_for(device_adb):
         device_adb.shell(["cmd", "location", "providers",
                           "set-test-provider-enabled", provider, "false"],
                          check=False)
