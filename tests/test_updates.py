@@ -26,6 +26,21 @@ class ReleaseTests(TestCase):
             with self.assertRaises(ValueError):
                 updates.release_info({"tag_name": tag}, "6.2.5")
 
+    def test_packaged_updater_without_system_ca_files(self):
+        import ssl
+        empty = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.assertEqual(empty.cert_store_stats()["x509_ca"], 0)
+        with patch.object(ssl, "create_default_context", return_value=empty), \
+                patch("urllib.request.HTTPSHandler") as handler, \
+                patch.object(updates.urllib.request, "build_opener") as build:
+            build.return_value.open.side_effect = TimeoutError()
+            updates.check()
+            handler.assert_called_once_with(context=empty)
+            self.assertIn(handler.return_value, build.call_args.args)
+        self.assertGreater(empty.cert_store_stats()["x509_ca"], 0)
+        self.assertTrue(empty.check_hostname)
+        self.assertEqual(empty.verify_mode, ssl.CERT_REQUIRED)
+
     def test_failure_is_not_up_to_date(self):
         with patch.object(updates.urllib.request, "build_opener") as build:
             build.return_value.open.side_effect = TimeoutError()

@@ -1,8 +1,11 @@
 """Check published GitHub releases. Installation is always user initiated."""
 import json
 import re
+import ssl
 import urllib.request
 import webbrowser
+
+import certifi
 
 from . import __version__
 
@@ -48,13 +51,22 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _update_context():
+    # Frozen macOS builds may point to the build machine's Python CA path.
+    # Keep system trust and add the CA roots shipped with the application.
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def check():
     request = urllib.request.Request(_API, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "FakeGPS",
         "Cache-Control": "no-cache",
     })
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=10) as response:
+        https = urllib.request.HTTPSHandler(context=_update_context())
+        with urllib.request.build_opener(_NoRedirect, https).open(request, timeout=10) as response:
             return release_info(json.load(response), __version__)
     except (OSError, ValueError):
         return {"current": __version__, "available": False, "failed": True}

@@ -122,10 +122,15 @@ class Controls(BrowserCase):
         self.page.click("#settingsBtn")
         self.page.click("#updateBtn")
         self.page.wait_for_selector("#retryUpdate")
+        self.assertEqual(self.js("document.activeElement.id"), "updateTitle")
+        self.assertEqual(self.js("getComputedStyle(document.activeElement).outlineStyle"), "none")
+        self.js("byId('dismissUpdate').focus()")
+        self.assertNotEqual(self.js("getComputedStyle(document.activeElement).outlineStyle"), "auto")
         self.js("window.pywebview.api.check_for_update=async()=>({available:false,current:'6.2.5'});void 0")
         self.page.click("#retryUpdate")
         self.assertIn(self.page.inner_text("#updateTitle"), ("No updates available", "暂无可用更新"))
         self.page.keyboard.press("Escape")
+        self.assertEqual(self.js("getComputedStyle(byId('settingsDialog')).outlineStyle"), "none")
         self.js("""window.pywebview.api.check_for_update=async()=>({
           current:'6.2.5',available:true,tag:'v7.0.0',version:'7.0.0',notes:'<img src=x>Notes'
         });checkUpdates(false)""")

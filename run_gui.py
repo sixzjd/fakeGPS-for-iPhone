@@ -103,8 +103,9 @@ if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
     _failed = []
     _SELFTEST_CHECKS += 1
     try:
-        import ssl
-        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        from fakegps.updates import _update_context
+        if not _update_context().cert_store_stats()["x509_ca"]:
+            raise RuntimeError("No trusted CA certificates for update checks")
     except Exception as _exc:
         _failed.append(f"TLS initialization: {_exc}")
     _warned = []

@@ -1,4 +1,4 @@
-# FakeGPS v6.2.6 - iPhone Virtual Location Tool
+# FakeGPS v6.2.7 - iPhone Virtual Location Tool
 
 [中文](README.md) · **English**
 

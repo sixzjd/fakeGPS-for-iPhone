@@ -1058,7 +1058,17 @@ dialog [role=alert] { color: #ffb08a; }
 .release-notes {
   background: #141415; border-radius: 10px; padding: 14px; margin-top: 16px;
   white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 38vh;
-  line-height: 1.6; color: #ddd; user-select: text;
+  line-height: 1.6; color: #ddd; user-select: text; color-scheme: dark;
+}
+.release-notes::-webkit-scrollbar { width: 12px; background: transparent; }
+.release-notes::-webkit-scrollbar-track { background: transparent; margin-block: 6px; }
+.release-notes::-webkit-scrollbar-thumb {
+  border: 4px solid transparent; border-radius: 12px;
+  background: rgba(255,255,255,.28) padding-box;
+}
+.release-notes::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.5); }
+@supports not selector(::-webkit-scrollbar) {
+  .release-notes { scrollbar-width: thin; scrollbar-color: #606061 transparent; }
 }
 #trackPicker { width: min(580px, 90vw); }
 .file-nav { margin-top: 14px; }
@@ -1503,8 +1513,12 @@ input[readonly] {
 .settings-head, .setting, .settings-foot { display: flex; align-items: center; gap: 14px; }
 .settings-head { padding: 16px 22px; justify-content: space-between; border-bottom: 1px solid var(--border); }
 .settings-head h2 { margin: 0; font-size: 17px; }
-#settingsTitle:focus, #closeSettings:focus { outline: none; }
-#closeSettings:focus-visible { outline: 2px solid #ccc; outline-offset: 2px; }
+#settingsDialog:focus, #updateDialog:focus,
+#settingsTitle:focus, #updateTitle:focus,
+#settingsDialog button:focus, #updateDialog button:focus,
+#releaseNotes:focus { outline: none; }
+#settingsDialog button:focus-visible, #updateDialog button:focus-visible,
+#releaseNotes:focus-visible { outline: 2px solid #aaa; outline-offset: 2px; }
 .settings-head button { width: 30px; height: 30px; }
 .settings-body { display: flex; flex: 1; min-height: 0; }
 .settings-nav { width: 166px; flex-shrink: 0; padding: 16px 10px; background:#171718; border-right:1px solid var(--border); }
@@ -1743,7 +1757,7 @@ html[data-platform="darwin"] .location-badge { top: 80px; }
 </dialog>
 
 <dialog id="updateDialog" aria-labelledby="updateTitle" aria-describedby="updateDetail">
-  <h2 id="updateTitle"></h2>
+  <h2 id="updateTitle" tabindex="-1" autofocus></h2>
   <p id="updateDetail" aria-live="polite"></p>
   <div id="releaseNotes" class="release-notes" tabindex="0" aria-label="Release notes" hidden></div>
   <p id="releaseError" role="alert"></p>

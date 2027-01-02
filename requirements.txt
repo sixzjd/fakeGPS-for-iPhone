@@ -1,6 +1,9 @@
 # Stable RemoteXPC handshake identity for repeated connections on iOS 27.3.
 pymobiledevice3==11.84.0
 
+# HTTPS trust roots for the packaged updater
+certifi
+
 # For GUI mode
 pywebview==5.4
 pythonnet==3.0.5

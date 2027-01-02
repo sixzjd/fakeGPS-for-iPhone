@@ -1,4 +1,4 @@
-# FakeGPS v6.2.6 - iPhone 虚拟定位工具 | iOS GPS 模拟器
+# FakeGPS v6.2.7 - iPhone 虚拟定位工具 | iOS GPS 模拟器
 
 **中文** · [English](README_EN.md)
 
